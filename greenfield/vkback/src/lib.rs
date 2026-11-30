@@ -3820,12 +3820,12 @@ impl Backend for VulkanBackend {
         }
         let regions: Vec<_> = (0..d.mips.min(s.mips))
             .map(|m| {
-                let sub = |i: &Img| vk::ImageSubresourceLayers::default().aspect_mask(aspect_of(i.fmt, true)).mip_level(m).layer_count(i.layers.min(d.layers));
+                let sub = |i: &Img| vk::ImageSubresourceLayers::default().aspect_mask(if s.fmt != d.fmt && i.depth { vk::ImageAspectFlags::DEPTH } else { aspect_of(i.fmt, true) }).mip_level(m).layer_count(i.layers.min(d.layers));
                 let e = ext(&s);
                 vk::ImageCopy::default().src_subresource(sub(&s)).dst_subresource(sub(&d)).extent(vk::Extent3D { width: (e.width >> m).max(1), height: (e.height >> m).max(1), depth: (e.depth >> m).max(1) })
             })
             .collect();
-        unsafe { self.vk.cmd_copy_image(cb, s.image, vk::ImageLayout::GENERAL, d.image, vk::ImageLayout::GENERAL, &regions) };
+        self.copy_image_regions(cb, &s, &d, &regions);
         self.dirty = true;
         self.sync_op(|| format!("copy resource {dst:#x} <- {src:#x}"));
     }
