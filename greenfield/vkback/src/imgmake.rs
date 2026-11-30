@@ -122,7 +122,7 @@ impl VulkanBackend {
                     .dst_access_mask(vk::AccessFlags::MEMORY_WRITE)
                     .subresource_range(range);
                 d.dev.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::TOP_OF_PIPE, vk::PipelineStageFlags::ALL_COMMANDS, vk::DependencyFlags::empty(), &[], &[], &[b]);
-                if !live {
+                if !live && !crate::fmt::is_bc(fmt) {
                     if is_depth {
                         d.dev.cmd_clear_depth_stencil_image(cb, image, vk::ImageLayout::GENERAL, &clear_depth, &[range]);
                     } else {
@@ -130,19 +130,24 @@ impl VulkanBackend {
                     }
                 }
             })?;
+            if !live && crate::fmt::is_bc(fmt) { self.clear_compressed(image, desc, mips, layers)?; }
             let _ = aspect;
             let img = Img { image, mem, desc: *desc, fmt, bpp, layers, mips, depth: is_depth, base };
             let t0 = crate::tick::Tick::now();
             self.upload(id, &img, key)?;
             self.pf("img:  upload (provider, fill prepare, record)", t0);
             if live && !self.tex_filled(id) {
-                self.record_setup(|d, cb| unsafe {
-                    if is_depth {
-                        d.dev.cmd_clear_depth_stencil_image(cb, image, vk::ImageLayout::GENERAL, &clear_depth, &[range]);
-                    } else {
-                        d.dev.cmd_clear_color_image(cb, image, vk::ImageLayout::GENERAL, &clear_color, &[range]);
-                    }
-                })?;
+                if crate::fmt::is_bc(fmt) {
+                    self.clear_compressed(image, desc, mips, layers)?;
+                } else {
+                    self.record_setup(|d, cb| unsafe {
+                        if is_depth {
+                            d.dev.cmd_clear_depth_stencil_image(cb, image, vk::ImageLayout::GENERAL, &clear_depth, &[range]);
+                        } else {
+                            d.dev.cmd_clear_color_image(cb, image, vk::ImageLayout::GENERAL, &clear_color, &[range]);
+                        }
+                    })?;
+                }
             }
             Ok(img)
         }
@@ -180,8 +185,9 @@ impl VulkanBackend {
         if !feats.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE) || (uav && !feats.contains(vk::FormatFeatureFlags::STORAGE_IMAGE)) {
             return Ok(None);
         }
-        // Unordered views store to it; ClearUnorderedAccessView clears it as a transfer.
-        let usage = if uav { vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_DST } else { vk::ImageUsageFlags::empty() };
+        // Unordered views store to it; ClearUnorderedAccessView clears it as a transfer. A host.bin
+        // footprint copies into it too, so the destination usage is not conditional on `uav`.
+        let usage = if uav { vk::ImageUsageFlags::STORAGE } else { vk::ImageUsageFlags::empty() };
         let ci = vk::ImageCreateInfo::default()
             .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
             .image_type(vk::ImageType::TYPE_2D)
@@ -191,7 +197,7 @@ impl VulkanBackend {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::LINEAR)
-            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC | usage)
+            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST | usage)
             .initial_layout(vk::ImageLayout::PREINITIALIZED);
         unsafe {
             let Ok(image) = self.d.dev.create_image(&ci, None) else { return Ok(None) };
