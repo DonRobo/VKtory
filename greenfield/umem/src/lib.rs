@@ -543,6 +543,7 @@ impl Memory {
                 let mut interlock = vk::PhysicalDeviceFragmentShaderInterlockFeaturesEXT::default();
                 let mut depth_clip = vk::PhysicalDeviceDepthClipEnableFeaturesEXT::default();
                 let mut border = vk::PhysicalDeviceCustomBorderColorFeaturesEXT::default();
+                let mut image64 = vk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
                 if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
@@ -581,6 +582,8 @@ impl Memory {
                 // Border colours other than the three standard ones (heap samplers' BorderColor), as vkd3d-proton
                 // (resource.c:8505-8540, without format).
                 if has(ash::ext::custom_border_color::NAME) { exts.push(ash::ext::custom_border_color::NAME.as_ptr()); g2 = g2.push_next(&mut border); }
+                // 64-bit atomics on image storage: translated programs use them (VUID-RuntimeSpirv-None-06288).
+                if has(ash::ext::shader_image_atomic_int64::NAME) { exts.push(ash::ext::shader_image_atomic_int64::NAME.as_ptr()); g2 = g2.push_next(&mut image64); }
                 // Every queried feature stays on, robustBufferAccess included: robustBufferAccess2 requires it
                 // (VUID-VkPhysicalDeviceRobustness2FeaturesEXT-robustBufferAccess2-04000), and vkd3d-proton
                 // enables both (device.c:2625 requires robustness2; it never turns robustBufferAccess off).
