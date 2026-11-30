@@ -2458,12 +2458,11 @@ impl VulkanBackend {
     /// declare them; `layout::with_samplers`).
     fn pipeline_layout(&mut self, trs: &[Translated]) -> Result<(vk::PipelineLayout, vk::DescriptorSetLayout, Vec<vk::Sampler>), String> {
         let mut descs: [Option<shader::SamplerDesc>; 9] = [None; 9];
+        let n = layout::sampler_slots(trs.iter().map(|t| t.static_samplers));
         for tr in trs {
-            for (i, q) in tr.samplers.iter().enumerate().take(9) {
-                descs[i].get_or_insert(*q);
-            }
+            for (i, q) in tr.samplers.iter().enumerate().take(n) { descs[i].get_or_insert(*q); }
         }
-        layout::with_samplers(&self.d, self.set_layouts, &descs)
+        layout::with_samplers(&self.d, self.set_layouts, &descs[..n])
     }
 
     /// A D3D12 sampler (static description or heap sampler) as a Vulkan sampler (`layout::sampler`).
