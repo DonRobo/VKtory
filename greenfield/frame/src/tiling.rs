@@ -867,40 +867,12 @@ fn copy_runs<const N: usize>(
     }
 }
 
-/// What a DXGI format stores per element: bytes, texels per element side
-/// (4 for block compression), and whether its stencil is a second plane
-/// (the GPU keeps depth and stencil apart).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Format {
-    pub bytes: u32,
-    pub block: u32,
-    pub stencil: bool,
-}
-
-/// By DXGI format number. `None` for 96-bit, 1-bit, packed 4:2:2 and video
-/// formats.
-///
-/// shortcut: those formats have no layout here; add them when a title uses
-/// one.
-pub fn format(dxgi: u32) -> Option<Format> {
-    let (bytes, block, stencil) = match dxgi {
-        1..=4 => (16, 1, false),
-        9..=18 => (8, 1, false),
-        19..=22 | 44..=47 => (4, 1, true),
-        23..=43 | 67 | 87..=93 | 116 | 117 => (4, 1, false),
-        48..=59 | 85 | 86 | 115 => (2, 1, false),
-        118..=120 => (2, 1, true),
-        60..=65 => (1, 1, false),
-        70..=72 | 79..=81 => (8, 4, false),
-        73..=78 | 82..=84 | 94..=99 => (16, 4, false),
-        _ => return None,
-    };
-    Some(Format {
-        bytes,
-        block,
-        stencil,
-    })
-}
+// The format facts are victory-formats' (AGENTS.md rule 3). The copy that
+// stood here had drifted: it missed 189, 190 and 191, the console-only formats
+// victory-formats lists, so victory-formats could describe a layout that this
+// table (which vkback reads for a texture's element bytes) could not fill.
+// Re-exported under the names this module has always used.
+pub use victory_formats::texture::{Format, format};
 
 /// A texture as the console allocates it: a D3D12-style description with
 /// a swizzle mode.
@@ -991,3 +963,17 @@ impl Texture {
     }
 }
 
+#[cfg(test)]
+mod format_tests {
+    use super::format;
+
+    /// The three console-only formats the copy that stood in this file missed
+    /// (ROADMAP "One tiling and format table"): victory-formats has them, so a
+    /// layout the HLE can describe can be filled.
+    #[test]
+    fn console_only_formats_have_element_sizes() {
+        assert_eq!(format(189).map(|f| f.bytes), Some(4));
+        assert_eq!(format(190).map(|f| f.bytes), Some(1));
+        assert_eq!(format(191).map(|f| f.bytes), Some(4));
+    }
+}
