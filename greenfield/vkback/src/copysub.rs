@@ -33,7 +33,8 @@ pub(crate) fn plane_texel_bytes(f: vk::Format, aspect: vk::ImageAspectFlags) -> 
         return Some(1);
     }
     match f {
-        F::D32_SFLOAT | F::D32_SFLOAT_S8_UINT | F::D24_UNORM_S8_UINT | F::X8_D24_UNORM_PACK32 => Some(4),
+        // No D24: vkback never makes one (fmt.rs maps D24S8 to D32_SFLOAT_S8_UINT).
+        F::D32_SFLOAT | F::D32_SFLOAT_S8_UINT => Some(4),
         F::D16_UNORM | F::D16_UNORM_S8_UINT => Some(2),
         _ => None,
     }
@@ -103,7 +104,7 @@ impl VulkanBackend {
     /// texels is not copied (counted).
     pub(crate) fn copy_image_region(&mut self, cb: vk::CommandBuffer, s: &crate::Img, d: &crate::Img, r: vk::ImageCopy) {
         if s.depth == d.depth {
-            if s.fmt == d.fmt {
+            if !s.depth || s.fmt == d.fmt {
                 unsafe { self.vk.cmd_copy_image(cb, s.image, vk::ImageLayout::GENERAL, d.image, vk::ImageLayout::GENERAL, &[r]) };
                 return;
             }
@@ -111,7 +112,9 @@ impl VulkanBackend {
             // depth plane has the same texel size; go through a buffer as the depth-colour pairs do.
             match (plane_texel_bytes(s.fmt, r.src_subresource.aspect_mask), plane_texel_bytes(d.fmt, r.dst_subresource.aspect_mask)) {
                 (Some(a), Some(b)) if a == b => self.ds_colour_copy(cb, s.image, d.image, r, a),
-                (a, b) => self.note("depth copy of unequal plane texels (not copied)", || format!("{a:?} -> {b:?}")),
+                // 16-bit with 32-bit depth: D3D12 copies only within one format family, and vkback makes no D24
+                // (fmt.rs maps D24S8 to D32S8). Deliberately unhandled (rule 33): a title bug or a wrong image format of ours.
+                (a, b) => self.fail("depth copy of unequal plane texels (deliberately unhandled, not copied)", || format!("{:?} {a:?} -> {:?} {b:?}", s.fmt, d.fmt)),
             }
             return;
         }
