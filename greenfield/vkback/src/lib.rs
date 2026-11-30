@@ -714,8 +714,8 @@ impl VulkanBackend {
             let sampler_size = props.sampler_descriptor_size as u64;
             let boff: Vec<u64> = (0..7).map(|i| dbx.get_descriptor_set_layout_binding_offset(l0, i)).collect();
             let size0 = dbx.get_descriptor_set_layout_size(l0);
-            let dbuf0 = d.buffer(size0, vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST, false)?;
-            let dbuf1 = d.buffer(2048 * sampler_size, vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST, false)?;
+            let dbuf0 = d.buffer(size0, vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC, false)?;
+            let dbuf1 = d.buffer(2048 * sampler_size, vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC, false)?;
             desccheck::set_bases(dbuf0.addr, dbuf1.addr);
             let stage = d.buffer(STAGE_SIZE, vk::BufferUsageFlags::TRANSFER_SRC, true)?;
             let mut tl = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE).initial_value(0);
@@ -967,7 +967,7 @@ impl VulkanBackend {
             let tp = be.ts_pool;
             be.d.one_shot(|cb| be.d.dev.cmd_reset_query_pool(cb, tp, 0, TS_CAP))?;
             if be.qstats {
-                let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT;
+                let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | if be.d.mesh_queries { vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT } else { vk::QueryPipelineStatisticFlags::empty() };
                 be.qpool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(1).pipeline_statistics(flags), None).map_err(|e| format!("query pool: {e}"))?;
             }
             be.pcache_path = if crate::envc!("VKB_NO_PIPELINE_CACHE").ok().map(std::ffi::OsStr::new).is_some() { None } else { pipejob::cache_path(&be.d.instance.get_physical_device_properties(be.d.phys)) };
@@ -995,11 +995,11 @@ impl VulkanBackend {
     /// t255, the zeroed buffer, and the views over title memory (`flatviews.rs`).
     fn setup_root_buffers(&mut self) -> Result<(), String> {
         self.null_fill()?;
-        let dz = self.d.buffer(16 << 20, vk::BufferUsageFlags::STORAGE_BUFFER, false)?;
+        let dz = self.d.buffer(16 << 20, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST, false)?;
         self.one_shot_timed(|cb| unsafe { self.vk.cmd_fill_buffer(cb, dz.buf, 0, vk::WHOLE_SIZE, 0) })?;
         self.zero_buf = Some(dz);
         // Device-local: entries are written in command order through the staging copies (a CPU write would race recorded ops).
-        let st = self.d.buffer(SLOT_STRIDES_BYTES, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST, false)?;
+        let st = self.d.buffer(SLOT_STRIDES_BYTES, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC, false)?;
         self.one_shot_timed(|cb| unsafe { self.vk.cmd_fill_buffer(cb, st.buf, 0, vk::WHOLE_SIZE, 0) })?;
         let bar = crate::envc!("VKB_ROOT_VRAM").is_ok();
         let scratch = if bar { self.d.buffer_bar(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER)? } else { self.d.buffer(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER, true)? };
@@ -1060,9 +1060,6 @@ impl VulkanBackend {
     }
 
     /// `binding`: 2 UTB, 3 STB, 4/5 SSBO, 6 UBO. `addr` 0 gives the null descriptor.
-    fn buf_blob(&self, binding: u32, addr: u64, range: u64, format: vk::Format) -> Blob {
-        descjob::buf_blob(&self.dbx, &self.dsz, binding, addr, range, format)
-    }
 
     fn sampler_blob(&self, s: vk::Sampler) -> Blob {
         let mut out = Blob::new(self.sampler_size);
@@ -1075,8 +1072,8 @@ impl VulkanBackend {
         self.boff[binding as usize] + u64::from(index) * self.dsz[binding as usize]
     }
 
-    /// Queues a write the GPU performs in command order (copied from staging before the next op).
-    fn queue_write(&mut self, buf: vk::Buffer, off: u64, bytes: &[u8]) {
+    /// `queue_write` (descjob.rs) without its `dbuf0` check: for `queue_desc` and the descriptor jobs' sink.
+    pub(crate) fn queue_write_raw(&mut self, buf: vk::Buffer, off: u64, bytes: &[u8]) {
         if self.direct {
             // An Execute's slots made aside: behind the helper's jobs, in order (`descjob`).
             if self.collecting() {
@@ -1116,9 +1113,9 @@ impl VulkanBackend {
         if !desccheck::check_slot(binding, index, desc_counts(self.cfg.heap_slots)[binding as usize]) {
             return;
         }
-        let off = self.desc_off(binding, index);
-        let buf = self.dbuf0.buf;
-        self.queue_write(buf, off, blob);
+        self.aside_mark_desc(binding, index);
+        let (off, buf) = (self.desc_off(binding, index), self.dbuf0.buf);
+        self.queue_write_raw(buf, off, blob);
     }
 
     /// Fills a whole descriptor array with one blob (initial state), through staging, immediately.
@@ -1705,9 +1702,9 @@ impl VulkanBackend {
             return;
         }
         let made = (|| -> Result<(Buf, Buf, Buf), String> {
-            let u0 = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST;
-            let u1 = vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST;
-            let us = vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST;
+            let u0 = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC;
+            let u1 = vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC;
+            let us = vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC;
             let st = self.strides.as_ref().ok_or("no stride table")?;
             Ok((self.d.buffer_bar(self.dbuf0.size, u0)?, self.d.buffer_bar(self.dbuf1.size, u1)?, self.d.buffer_bar(st.size, us)?))
         })();
@@ -4243,8 +4240,6 @@ impl Drop for VulkanBackend {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: Buf) {}
 
 /// victory-gpu `sampler::console`: the console's 27-word sampler description as the D3D12 13-word one.
 fn console_sampler(words: &[u32; 27]) -> [u32; 13] {
