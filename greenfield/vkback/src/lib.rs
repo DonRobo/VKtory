@@ -3791,7 +3791,12 @@ impl Backend for VulkanBackend {
         self.census_copy_dst(dst);
         self.gpu_wrote(dst);
         self.twin_copy_use(dst, src);
-        if dst == src { /* CopyResource to itself writes nothing; Vulkan rejects the overlap (VUID-vkCmdCopyImage-pRegions-00124). */ self.note("CopyResource onto itself (skipped)", || format!("{dst:#x}")); return; }
+        if dst == src {
+            // D3D12 requires two different resources; a copy onto itself leaves the bytes as they were, so skipping it is the
+            // console's result (Vulkan rejects the overlap, VUID-vkCmdCopyImage-pRegions-00124). Loud: the title broke the rule.
+            self.fail("CopyResource onto itself (skipped: the result is unchanged bytes)", || format!("{dst:#x}"));
+            return;
+        }
         let Some(cb) = self.cb else { return };
         let cb = self.pre_op(cb, "op: copy");
         if let (Some(&(db, dsz)), Some(&(sb, ssz))) = (self.buffers.get(&dst), self.buffers.get(&src)) {
@@ -3935,7 +3940,6 @@ impl Backend for VulkanBackend {
     fn resolve(&mut self, dst: Id, dst_sub: u32, src: Id, src_sub: u32, format: u32) {
         self.gpu_wrote(dst);
         self.twin_copy_use(dst, src);
-        if dst == src { /* CopyResource to itself writes nothing; Vulkan rejects the overlap (VUID-vkCmdCopyImage-pRegions-00124). */ self.note("CopyResource onto itself (skipped)", || format!("{dst:#x}")); return; }
         let Some(cb) = self.cb else { return };
         let cb = self.pre_op(cb, "op: copy");
         let (Some(&d), Some(&s)) = (self.images.get(&dst), self.images.get(&src)) else {
