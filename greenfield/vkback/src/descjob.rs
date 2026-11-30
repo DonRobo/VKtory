@@ -145,6 +145,9 @@ pub(crate) struct Ctx {
 
 /// `binding`: 2 UTB, 3 STB, 4/5 SSBO, 6 UBO. `addr` 0 gives the null descriptor.
 pub(crate) fn buf_blob(dbx: &ash::ext::descriptor_buffer::Device, dsz: &[u64; 7], binding: u32, addr: u64, range: u64, format: vk::Format) -> Blob {
+    // A null descriptor needs VK_WHOLE_SIZE, and a texel buffer's range may not be zero
+    // (VUID-VkDescriptorAddressInfoEXT-nullDescriptor-08938, -range-08940).
+    let range = if addr == 0 || range == 0 { vk::WHOLE_SIZE } else { range };
     let ai = vk::DescriptorAddressInfoEXT::default().address(addr).range(range).format(format);
     let (ty, data) = match binding {
         2 => (vk::DescriptorType::UNIFORM_TEXEL_BUFFER, vk::DescriptorDataEXT { p_uniform_texel_buffer: &ai }),
