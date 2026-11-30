@@ -1130,7 +1130,6 @@ pub(crate) fn module() -> HleModule {
     }
 }
 
-/// Host input: XInput pads, the keyboard while our process has focus.
 /// Whether a key script (`VICTORY_KEYS` or `VICTORY_KEYS_FILE`) drives this run: then a host pad
 /// must not steer it (an unattended run's stand-in pad comes from the keys themselves).
 fn scripted_input() -> bool {
@@ -1144,6 +1143,7 @@ fn scripted_input_from(file: Option<&std::ffi::OsStr>, keys: Option<&std::ffi::O
     file.is_some_and(|v| !v.is_empty()) || keys.is_some_and(|v| !v.is_empty())
 }
 
+/// Host input: XInput pads, the keyboard while our process has focus.
 #[cfg(windows)]
 mod host {
     use std::time::{Duration, Instant};
