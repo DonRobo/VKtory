@@ -144,10 +144,14 @@ pub(crate) struct Ctx {
 }
 
 /// `binding`: 2 UTB, 3 STB, 4/5 SSBO, 6 UBO. `addr` 0 gives the null descriptor.
+#[track_caller]
 pub(crate) fn buf_blob(dbx: &ash::ext::descriptor_buffer::Device, dsz: &[u64; 7], binding: u32, addr: u64, range: u64, format: vk::Format) -> Blob {
-    // A null descriptor needs VK_WHOLE_SIZE, and a texel buffer's range may not be zero
-    // (VUID-VkDescriptorAddressInfoEXT-nullDescriptor-08938, -range-08940).
-    let range = if addr == 0 || range == 0 { vk::WHOLE_SIZE } else { range };
+    // The null descriptor takes VK_WHOLE_SIZE (VUID-VkDescriptorAddressInfoEXT-nullDescriptor-08938).
+    let range = if addr == 0 { vk::WHOLE_SIZE } else { range };
+    if range == 0 {
+        // Callers turn an empty view into the null descriptor (`view_range`, `exact_view`): deliberately unhandled here.
+        umem::loud::invariant("buffer descriptor of 0 bytes (deliberately unhandled: callers null empty views)", || format!("binding {binding} {addr:#x}"));
+    }
     let ai = vk::DescriptorAddressInfoEXT::default().address(addr).range(range).format(format);
     let (ty, data) = match binding {
         2 => (vk::DescriptorType::UNIFORM_TEXEL_BUFFER, vk::DescriptorDataEXT { p_uniform_texel_buffer: &ai }),
@@ -422,6 +426,11 @@ fn start_helper() -> Option<Helper> {
 }
 
 impl VulkanBackend {
+    #[track_caller]
+    pub(crate) fn buf_blob(&self, binding: u32, addr: u64, range: u64, format: vk::Format) -> Blob {
+        buf_blob(&self.dbx, &self.dsz, binding, addr, range, format)
+    }
+
     fn desc_ctx(&mut self) -> Arc<Ctx> {
         if let Some(c) = &self.aside.borrow().ctx {
             return c.clone();

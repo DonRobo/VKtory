@@ -1060,9 +1060,6 @@ impl VulkanBackend {
     }
 
     /// `binding`: 2 UTB, 3 STB, 4/5 SSBO, 6 UBO. `addr` 0 gives the null descriptor.
-    fn buf_blob(&self, binding: u32, addr: u64, range: u64, format: vk::Format) -> Blob {
-        descjob::buf_blob(&self.dbx, &self.dsz, binding, addr, range, format)
-    }
 
     fn sampler_blob(&self, s: vk::Sampler) -> Blob {
         let mut out = Blob::new(self.sampler_size);
