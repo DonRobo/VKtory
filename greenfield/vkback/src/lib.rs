@@ -1075,8 +1075,8 @@ impl VulkanBackend {
         self.boff[binding as usize] + u64::from(index) * self.dsz[binding as usize]
     }
 
-    /// Queues a write the GPU performs in command order (copied from staging before the next op).
-    fn queue_write(&mut self, buf: vk::Buffer, off: u64, bytes: &[u8]) {
+    /// `queue_write` (descjob.rs) without its `dbuf0` check: for `queue_desc` and the descriptor jobs' sink.
+    pub(crate) fn queue_write_raw(&mut self, buf: vk::Buffer, off: u64, bytes: &[u8]) {
         if self.direct {
             // An Execute's slots made aside: behind the helper's jobs, in order (`descjob`).
             if self.collecting() {
@@ -1116,9 +1116,9 @@ impl VulkanBackend {
         if !desccheck::check_slot(binding, index, desc_counts(self.cfg.heap_slots)[binding as usize]) {
             return;
         }
-        let off = self.desc_off(binding, index);
-        let buf = self.dbuf0.buf;
-        self.queue_write(buf, off, blob);
+        self.aside_mark_desc(binding, index);
+        let (off, buf) = (self.desc_off(binding, index), self.dbuf0.buf);
+        self.queue_write_raw(buf, off, blob);
     }
 
     /// Fills a whole descriptor array with one blob (initial state), through staging, immediately.
@@ -4241,8 +4241,6 @@ impl Drop for VulkanBackend {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: Buf) {}
 
 /// victory-gpu `sampler::console`: the console's 27-word sampler description as the D3D12 13-word one.
 fn console_sampler(words: &[u32; 27]) -> [u32; 13] {
