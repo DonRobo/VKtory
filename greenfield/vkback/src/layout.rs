@@ -66,11 +66,9 @@ pub fn with_samplers(d: &Dev, sets: [vk::DescriptorSetLayout; 2], descs: &[Optio
         .collect();
     // SAFETY: plain object creation on a live device; the create infos and samplers outlive the calls.
     unsafe {
-        let mut flags = vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT;
-        if !descs.is_empty() {
-            flags |= vk::DescriptorSetLayoutCreateFlags::EMBEDDED_IMMUTABLE_SAMPLERS_EXT;
-        }
-        let l2 = d.dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().flags(flags).bindings(&b2), None).map_err(e)?;
+        // The recorder binds set 2's embedded samplers for every pipeline (tape.rs), which needs the flag even
+        // when set 2 is empty; an empty layout with it is valid.
+        let l2 = d.dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT | vk::DescriptorSetLayoutCreateFlags::EMBEDDED_IMMUTABLE_SAMPLERS_EXT).bindings(&b2), None).map_err(e)?;
         let layouts = [sets[0], sets[1], l2];
         let push = [vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::ALL).offset(0).size(256)];
         let pl = d.dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&layouts).push_constant_ranges(&push), None).map_err(e)?;
