@@ -149,9 +149,17 @@ pub const RAW_TWIN: u32 = 1 << 21;
 
 /// Slots per resource-descriptor binding (set 0, bindings 0-6) for `heap_slots`: the layout, the null
 /// fill and the slot-range check (desccheck.rs) all read it.
+///
+/// The typed bindings are addressed by the title's slot (`0..heap_slots`); bindings 4/5 also hold
+/// the raw twins at `index + RAW_TWIN`. `VKB_SLOT_CENSUS` on the house scene reaches the last slot
+/// of every binding, so the arrays are sized to exactly those ranges. The old fixed 2^21/2^22
+/// counts declared 20,971,520 descriptors against the device's 8,388,606
+/// (`VkPipelineLayoutCreateInfo-descriptorType-03018` and friends), and the storage-buffer pair
+/// alone was 2 over.
 pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
-    let m = heap_slots.max(RAW_TWIN);
-    [m, m, m, m, 1 << 22, 1 << 22, 1 << 22]
+    let typed = heap_slots.max(1);
+    let twin = typed.saturating_add(RAW_TWIN);
+    [typed, typed, typed, typed, twin, twin, typed]
 }
 const SCRATCH_SLOTS: u64 = 1 << 16;
 /// Rect-list scratch: slots of four vertices of up to 64 words each.
