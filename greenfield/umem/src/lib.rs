@@ -30,6 +30,44 @@ pub const KIB: u64 = 1 << 10;
 pub const MIB: u64 = 1 << 20;
 pub const GIB: u64 = 1 << 30;
 
+/// `VK_KHR_compute_shader_derivatives`: the title's compute and mesh programs
+/// declare its SPIR-V capability/extension, so the device has to enable it.
+pub const KHR_COMPUTE_SHADER_DERIVATIVES: &std::ffi::CStr =
+    unsafe { std::ffi::CStr::from_bytes_with_nul_unchecked(b"VK_KHR_compute_shader_derivatives\0") };
+
+/// The KHR feature struct. ash 0.38 carries only the NV alias's shorter struct
+/// (two booleans); KHR adds `meshAndTaskShaderDerivatives` and reuses the NV
+/// sType, so this must be the struct chained to `VkDeviceCreateInfo`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ComputeShaderDerivativesFeaturesKhr {
+    pub s_type: vk::StructureType,
+    pub p_next: *mut std::ffi::c_void,
+    pub compute_derivative_group_quads: vk::Bool32,
+    pub compute_derivative_group_linear: vk::Bool32,
+    pub mesh_and_task_shader_derivatives: vk::Bool32,
+}
+
+impl Default for ComputeShaderDerivativesFeaturesKhr {
+    fn default() -> Self {
+        Self {
+            s_type: vk::StructureType::PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV,
+            p_next: std::ptr::null_mut(),
+            compute_derivative_group_quads: vk::FALSE,
+            compute_derivative_group_linear: vk::FALSE,
+            mesh_and_task_shader_derivatives: vk::FALSE,
+        }
+    }
+}
+
+// SAFETY: the layout and sType match the Vulkan KHR struct (the sType is shared with the NV alias).
+unsafe impl vk::TaggedStructure for ComputeShaderDerivativesFeaturesKhr {
+    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV;
+}
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for ComputeShaderDerivativesFeaturesKhr {}
+unsafe impl vk::ExtendsDeviceCreateInfo for ComputeShaderDerivativesFeaturesKhr {}
+
+
 /// Where memory lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -544,6 +582,7 @@ impl Memory {
                 let mut depth_clip = vk::PhysicalDeviceDepthClipEnableFeaturesEXT::default();
                 let mut border = vk::PhysicalDeviceCustomBorderColorFeaturesEXT::default();
                 let mut image64 = vk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT::default();
+                let mut deriv = ComputeShaderDerivativesFeaturesKhr::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
                 if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
@@ -584,6 +623,10 @@ impl Memory {
                 if has(ash::ext::custom_border_color::NAME) { exts.push(ash::ext::custom_border_color::NAME.as_ptr()); g2 = g2.push_next(&mut border); }
                 // 64-bit atomics on image storage: translated programs use them (VUID-RuntimeSpirv-None-06288).
                 if has(ash::ext::shader_image_atomic_int64::NAME) { exts.push(ash::ext::shader_image_atomic_int64::NAME.as_ptr()); g2 = g2.push_next(&mut image64); }
+                // Compute shader derivatives (OpDPdx/OpDPdy and the group variants in the title's compute
+                // and mesh programs): VUID-VkShaderModuleCreateInfo-pCode-08740/-08742 and
+                // RuntimeSpirv-meshAndTaskShaderDerivatives-10153 without the KHR feature.
+                if has(KHR_COMPUTE_SHADER_DERIVATIVES) { exts.push(KHR_COMPUTE_SHADER_DERIVATIVES.as_ptr()); g2 = g2.push_next(&mut deriv); }
                 // Every queried feature stays on, robustBufferAccess included: robustBufferAccess2 requires it
                 // (VUID-VkPhysicalDeviceRobustness2FeaturesEXT-robustBufferAccess2-04000), and vkd3d-proton
                 // enables both (device.c:2625 requires robustness2; it never turns robustBufferAccess off).
