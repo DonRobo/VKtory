@@ -867,11 +867,9 @@ fn copy_runs<const N: usize>(
     }
 }
 
-// The format facts are victory-formats' (AGENTS.md rule 3). The copy that
-// stood here had drifted: it missed 189, 190 and 191, the console-only formats
-// victory-formats lists, so victory-formats could describe a layout that this
-// table (which vkback reads for a texture's element bytes) could not fill.
-// Re-exported under the names this module has always used.
+// The DXGI format facts (element bytes, block size, stencil plane) are
+// victory-formats' (AGENTS.md rule 3); vkback reads a texture's element bytes
+// through this re-export.
 pub use victory_formats::texture::{Format, format};
 
 /// A texture as the console allocates it: a D3D12-style description with
@@ -967,9 +965,8 @@ impl Texture {
 mod format_tests {
     use super::format;
 
-    /// The three console-only formats the copy that stood in this file missed
-    /// (ROADMAP "One tiling and format table"): victory-formats has them, so a
-    /// layout the HLE can describe can be filled.
+    /// The console-only formats have element sizes, so a layout of them can be
+    /// filled.
     #[test]
     fn console_only_formats_have_element_sizes() {
         assert_eq!(format(189).map(|f| f.bytes), Some(4));

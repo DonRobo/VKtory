@@ -93,12 +93,3 @@ shapes the GPU fill refuses.
 - GPU probe (seconds, through the GPU lock): `cd greenfield && cargo test --release -p vkback gpu_detile --
   --ignored`. It runs detile.comp and the byte copies against the CPU detile on 8 shapes (fill.rs
   `gpu_detile_matches_the_cpu_detile`).
-
-## Format facts (2026-11-30)
-
-- `frame::tiling::format` now re-exports `victory_formats::texture::format` (rule 3). The copy it
-  replaced had drifted: formats 189, 190 and 191 (console-only) were in victory-formats but not
-  here, so a layout victory-formats could describe was not computable by the table vkback reads
-  for a texture's element bytes. A scan of 1..=191 found no other difference; test
-  `tiling::format_tests::console_only_formats_have_element_sizes`. *Solid* (code and unit test; no
-  run needed).
