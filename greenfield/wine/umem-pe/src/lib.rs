@@ -30,7 +30,7 @@ static DISPATCH: AtomicU64 = AtomicU64::new(0);
 /// ntdll's `NtQueryVirtualMemory` with a Wine-only class).
 #[no_mangle]
 pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 {
-    // SAFETY: kernel32 is always loaded in the Wine process; the names are NUL-terminated literals.
+    // SAFETY: ntdll is loaded in every Windows/Wine process; the name is a NUL-terminated literal.
     let ntdll = unsafe { GetModuleHandleA(c"ntdll.dll".as_ptr().cast()) };
     if ntdll.is_null() { return -1; }
     // SAFETY: `ntdll` is live and the names are NUL-terminated literals.
@@ -41,7 +41,7 @@ pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 {
     unsafe { DISPATCH.store(*dispatcher, Ordering::Relaxed) };
     // "/tmp/x/lib.so" -> "\??\Z:\tmp\x\lib.so"
     let mut s = String::new();
-    s.push_str("\\\\??\\Z:");
+    s.push_str("\\??\\Z:");
     let mut i = 0;
     // SAFETY: the caller's contract says `path` is NUL-terminated and readable, and `i` stops at the NUL.
     while unsafe { *path.add(i) } != 0 { let c = unsafe { *path.add(i) } as char; s.push(if c == '/' { '\\' } else { c }); i += 1; }
