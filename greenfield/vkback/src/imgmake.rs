@@ -162,27 +162,33 @@ impl VulkanBackend {
     pub(crate) fn make_linear_in_place(&mut self, desc: &ResourceDesc, k: frame::texture::TexKey) -> Result<Option<Img>, String> {
         const TARGET: u32 = 1 | 2;
         const UNORDERED: u32 = 4;
-        if desc.dimension != 3 || desc.flags & TARGET != 0 || desc.samples > 1 || desc.depth_or_array > 1 || desc.mip_levels() > 1 {
-            return Ok(None);
-        }
+        if desc.dimension != 3 { self.linear_skips[0] += 1; return Ok(None); }
+        if desc.flags & TARGET != 0 { self.linear_skips[1] += 1; return Ok(None); }
+        if desc.samples > 1 { self.linear_skips[2] += 1; return Ok(None); }
+        if desc.depth_or_array > 1 { self.linear_skips[3] += 1; return Ok(None); }
+        if desc.mip_levels() > 1 { self.linear_skips[4] += 1; return Ok(None); }
         let uav = desc.flags & UNORDERED != 0;
-        let Some((fmt, bpp)) = fmt::dxgi(desc.format, false) else { return Ok(None) };
+        let Some((fmt, bpp)) = fmt::dxgi(desc.format, false) else { self.linear_skips[5] += 1; return Ok(None) };
         if fmt::is_depth(fmt) || fmt::is_bc(fmt) {
+            self.linear_skips[6] += 1;
             return Ok(None);
         }
-        let Some(info) = self.tex.as_mut().and_then(|p| p(&k)).map(|(i, _)| i) else { return Ok(None) };
-        let frame::texture::Source::TitleMemory { address, tiled_bytes } = info.source else { return Ok(None) };
+        let Some(info) = self.tex.as_mut().and_then(|p| p(&k)).map(|(i, _)| i) else { self.linear_skips[7] += 1; return Ok(None) };
+        let frame::texture::Source::TitleMemory { address, tiled_bytes } = info.source else { self.linear_skips[8] += 1; return Ok(None) };
         if info.tiling != frame::texture::Tiling::Linear || info.mips != 1 || info.layers != 1 {
+            self.linear_skips[9] += 1;
             return Ok(None);
         }
         let (w, h) = (desc.width as u32, desc.height.max(1));
         let pitch = (u64::from(w) * u64::from(bpp)).next_multiple_of(256);
         if tiled_bytes < pitch * u64::from(h) {
+            self.linear_skips[10] += 1;
             return Ok(None);
         }
-        let Some((mem, off, remaining, ty)) = self.tm.as_ref().and_then(|t| t.m.memory_of(address as usize)) else { return Ok(None) };
+        let Some((mem, off, remaining, ty)) = self.tm.as_ref().and_then(|t| t.m.memory_of(address as usize)) else { self.linear_skips[11] += 1; return Ok(None) };
         let feats = unsafe { self.d.instance.get_physical_device_format_properties(self.d.phys, fmt) }.linear_tiling_features;
         if !feats.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE) || (uav && !feats.contains(vk::FormatFeatureFlags::STORAGE_IMAGE)) {
+            self.linear_skips[12] += 1;
             return Ok(None);
         }
         // Unordered views store to it; ClearUnorderedAccessView clears it as a transfer. A host.bin
@@ -206,6 +212,7 @@ impl VulkanBackend {
         let ext_ok = unsafe { self.d.instance.get_physical_device_image_format_properties2(self.d.phys, &fmt_info, &mut props) }.is_ok()
             && ext_props.external_memory_properties.compatible_handle_types.contains(umem::EXPORT);
         if !ext_ok {
+            self.linear_skips[13] += 1;
             self.note("linear texture not in place: the driver offers no image of the exported handle type", || format!("{w}x{h} fmt {fmt:?}"));
             return Ok(None);
         }
@@ -224,16 +231,18 @@ impl VulkanBackend {
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut ext_mem);
         unsafe {
-            let Ok(image) = self.d.dev.create_image(&ci, None) else { return Ok(None) };
+            let Ok(image) = self.d.dev.create_image(&ci, None) else { self.linear_skips[15] += 1; return Ok(None) };
             let layout = self.d.dev.get_image_subresource_layout(image, vk::ImageSubresource { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: 0, array_layer: 0 });
             let req = self.d.dev.get_image_memory_requirements(image);
             let fits = layout.offset == 0 && layout.row_pitch == pitch && req.memory_type_bits & (1 << ty) != 0 && off % req.alignment.max(1) == 0 && req.size <= remaining;
             if !fits {
+                self.linear_skips[14] += 1;
                 self.note("linear texture not in place (layout or memory does not fit)", || format!("{w}x{h} fmt {} pitch {pitch} driver {} off {off:#x} align {:#x} size {}/{remaining}", desc.format, layout.row_pitch, req.alignment, req.size));
                 self.d.dev.destroy_image(image, None);
                 return Ok(None);
             }
             if self.d.dev.bind_image_memory(image, mem, off).is_err() {
+                self.linear_skips[16] += 1;
                 self.d.dev.destroy_image(image, None);
                 return Ok(None);
             }
@@ -241,7 +250,7 @@ impl VulkanBackend {
             // queue family in GENERAL, the layout linear data is in (a transition from UNDEFINED would
             // leave them undefined). No metadata on a linear image, so the driver does no work.
             let family = self.d.family;
-            self.record_setup(|d, cb| {
+            let barrier = self.record_setup(|d, cb| {
                 let b = vk::ImageMemoryBarrier::default()
                     .image(image)
                     .old_layout(vk::ImageLayout::GENERAL)
@@ -251,10 +260,20 @@ impl VulkanBackend {
                     .dst_access_mask(vk::AccessFlags::MEMORY_READ)
                     .subresource_range(vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::COLOR).level_count(1).layer_count(1));
                 d.dev.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::TOP_OF_PIPE, vk::PipelineStageFlags::ALL_COMMANDS, vk::DependencyFlags::empty(), &[], &[], &[b]);
-            })?;
+            });
+            if let Err(e) = barrier {
+                self.linear_skips[17] += 1;
+                return Err(e);
+            }
             self.count_tiling(&info);
             // The memory is umem's: never freed with the image (a null memory frees nothing).
             Ok(Some(Img { image, mem: vk::DeviceMemory::null(), desc: *desc, fmt, bpp, layers: 1, mips: 1, depth: false, base: 0 }))
         }
+    }
+
+    /// The non-zero early-return counts, for the stats line next to `tiling: linear` (rule 32).
+    pub(crate) fn linear_skip_report(&self) -> String {
+        LINEAR_SKIP_REASONS.iter().zip(self.linear_skips).filter(|(_, n)| *n != 0)
+            .map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", ")
     }
 }
