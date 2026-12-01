@@ -16,6 +16,6 @@ pub mod event;
 pub mod memfile;
 pub mod pipeline;
 pub mod regions;
-pub mod restore;
+pub mod ranges;
 
 pub use event::{Entry, Event, Parsed, Reader};
