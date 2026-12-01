@@ -53,7 +53,7 @@ impl Live {
             self.ev_counts = [0; 9];
             if let Some(t) = self.be.tm.as_ref() {
                 let u = t.m.stats();
-                (self.log)(&format!("  umem so far: {} mappings entered, {} runs of earlier mappings rewritten (span_of upkeep), {} sparse bind flushes ({} binds queued, {} sent after merging); lookups answered 'not mapped' for a mapping caught in a change {}; unviews left bound (UMEM_LAZY_UNBIND) {}, replaced by a bind {}, unbound later {}; stray-write detector checks {} (failed {}), changed while shown elsewhere {}, changed while shown nowhere {}; bind log lines dropped {}", u.maps_entered, u.run_updates, u.bind_flushes, u.binds_queued, u.binds_sent, u.lookup_busy, u.unbinds_left, u.unbinds_saved, u.unbinds_late, u.stale_checks, u.stale_checks_failed, u.stale_changed_viewed, u.stale_strays, umem::bindlog_dropped()));
+                (self.log)(&format!("  umem so far: {} mappings entered, {} runs of earlier mappings rewritten (span_of upkeep), {} sparse bind flushes ({} binds queued, {} sent after merging); lookups answered 'not mapped' for a mapping caught in a change {}; unviews left bound (UMEM_LAZY_UNBIND) {}, replaced by a bind {}, unbound later {}; stray-write detector checks {} (failed {}), changed while shown elsewhere {}, changed while shown nowhere {}", u.maps_entered, u.run_updates, u.bind_flushes, u.binds_queued, u.binds_sent, u.lookup_busy, u.unbinds_left, u.unbinds_saved, u.unbinds_late, u.stale_checks, u.stale_checks_failed, u.stale_changed_viewed, u.stale_strays));
             }
             (self.log)(&format!("  {}", crate::maporder::report()));
             if self.dedupe_check[0] > 0 {
@@ -149,6 +149,10 @@ impl Live {
                 self.be.gpu_prof_start();
                 self.gpuprof = true;
                 self.frec_window = arm.start;
+            }
+            // An in-place texcheck pass compares its buffered readbacks here, once the GPU is done.
+            for line in self.be.texcheck_inplace_poll() {
+                (self.log)(&line);
             }
             // `<shot>.texcheck`: the texture contents against title memory now (`texcheck`).
             let tc = base.with_extension("texcheck");

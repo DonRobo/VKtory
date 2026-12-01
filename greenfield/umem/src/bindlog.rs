@@ -95,8 +95,8 @@ fn enqueue(l: &Log, text: std::fmt::Arguments) {
     l.try_push(format!("{} {text}\n", now_ns()).into_bytes());
 }
 
-/// Lines dropped because the writer's queue was full (a slow disk). Shown on the stats line.
-pub fn dropped() -> u64 {
+/// Lines dropped because the writer's queue was full (a slow disk). Reported by `detach`.
+pub(crate) fn dropped() -> u64 {
     log().map_or(0, |l| l.dropped.load(Relaxed))
 }
 
