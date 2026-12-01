@@ -22,8 +22,18 @@ need "$B/translate-dir" "translate-dir (tools/build.sh)"
 need "$B/rect-gs" "rect-gs (tools/build.sh)"
 need "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" "the title executable (VKTORY_GAME_DIR, VKTORY_TITLE_EXE)"
 
+# The console model the title sees, passed to `victory.exe run --console` (`apps/victory/src/main.rs`,
+# `Console`). Checked before anything starts: a typo must not run the other version.
+VKTORY_CONSOLE=${VKTORY_CONSOLE:-series-x}
+case "$VKTORY_CONSOLE" in
+    series-x|series-s) ;;
+    *) echo "VKTORY_CONSOLE=$VKTORY_CONSOLE (want series-x or series-s)" >&2; exit 2 ;;
+esac
+export VKTORY_CONSOLE
+
 D=$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$D"
+printf '%s\n' "$VKTORY_CONSOLE" > "$D/console.txt"
 cat "$B/commit.txt" > "$D/build.txt" 2>/dev/null || true
 
 "$(dirname "$0")/store-warm.sh" "$B" > "$D/store-warm.txt" 2>&1 || echo "store warm failed (see $D/store-warm.txt); the run translates on its own"
@@ -57,19 +67,10 @@ autopress() {
 run() {
     [ "${AUTOPRESS:-1}" = 1 ] && { autopress > "$D/autopress.txt" 2>&1 & }
     local rc=0
-    # The title's console model comes from its command line (`apps/victory/src/main.rs`). Pass it
-    # through explicitly so a run can be repeated in Series S mode (docs/TASKS.md, "Series S at parity").
-    local console=${VKTORY_CONSOLE:-series-x} console_args=()
-    case "$console" in
-        series-x) console_args=() ;;
-        series-s) console_args=(--console series-s) ;;
-        *) echo "VKTORY_CONSOLE=$console (want series-x or series-s)" >&2; return 2 ;;
-    esac
-    printf '%s\n' "$console" > "$D/console.txt"
     if [ -n "${RUN_SECS:-}" ] && [ "$RUN_SECS" != 0 ]; then
-        timeout "$RUN_SECS" "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute "${console_args[@]}" > "$D/log.txt" 2>&1 || rc=$?
+        timeout "$RUN_SECS" "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute --console "$VKTORY_CONSOLE" > "$D/log.txt" 2>&1 || rc=$?
     else
-        "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute "${console_args[@]}" > "$D/log.txt" 2>&1 || rc=$?
+        "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute --console "$VKTORY_CONSOLE" > "$D/log.txt" 2>&1 || rc=$?
     fi
     # On a line of its own: a killed run leaves the last log line cut.
     printf '\nEXIT %s\n' "$rc" >> "$D/log.txt"
