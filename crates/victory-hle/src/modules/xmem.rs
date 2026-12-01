@@ -2151,7 +2151,25 @@ mod pool {
 /// must lie in one placeholder.
 fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
     let own = physical.holes.remove(&base) == Some(len) && lean();
-    if !show(base, len, &slice, own) {
+    if len > PAGE && !own {
+        // One view per page: a later partial unmap then hides only the pages it was
+        // asked to unmap. A single view over several pages used to be hidden whole
+        // and re-mapped, briefly unmapping pages that had to stay, which lost a
+        // title thread's concurrent write to one of them (issue from #109).
+        for i in 0..len / PAGE {
+            let at = base + i * PAGE;
+            let part = Slice { index: slice.index + i, section: slice.section.clone() };
+            if !map_view(physical, at, PAGE, part) {
+                return false;
+            }
+        }
+        return true;
+    }
+    map_view(physical, base, len, slice) && { if own { /* hole was taken above */ } true }
+}
+
+fn map_view(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
+    if !show(base, len, &slice, false) {
         return false;
     }
     // Noted before the GPU side is told: bytes DirectStorage put in earlier,
@@ -3332,9 +3350,10 @@ mod tests {
             assert!(map_alias(at as u64, 0, 0));
         }
 
-        // The view is still the one view it was.
-        let view = physical().views.get(&(a as usize)).map(|v| v.0);
-        assert_eq!(view, Some(2 * PAGE));
+        // Both pages are still mapped, each as its own view: a partial unmap of
+        // one page must never hide the other (the lost write from #109).
+        assert_eq!(physical().views.get(&(a as usize)).map(|v| v.0), Some(PAGE));
+        assert_eq!(physical().views.get(&(second as usize)).map(|v| v.0), Some(PAGE));
         assert_eq!(query(a).host.State, MEM_COMMIT);
         assert_eq!(query(second).host.State, MEM_COMMIT);
         // SAFETY: still mapped.
