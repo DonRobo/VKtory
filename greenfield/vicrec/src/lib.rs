@@ -1,5 +1,4 @@
-//! Reader for VIctory's console-level capture format (`VICREC02`) and a
-//! restore of the capture's title memory at the recorded addresses.
+//! Reader for VIctory's console-level capture format (`VICREC02`).
 //!
 //! Format definitions are copied from the user's own capture branch
 //! (`<capture checkout>`, `capture/step1-probes`):
@@ -16,6 +15,6 @@ pub mod event;
 pub mod memfile;
 pub mod pipeline;
 pub mod regions;
-pub mod restore;
+pub mod ranges;
 
 pub use event::{Entry, Event, Parsed, Reader};

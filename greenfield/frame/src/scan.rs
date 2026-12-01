@@ -13,7 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use vicrec::event::{self, Event, Parsed, Reader};
 use vicrec::regions::Regions;
-use vicrec::restore::RangeSet;
+use vicrec::ranges::RangeSet;
 
 #[derive(Clone, Copy, Debug)]
 pub struct SlotRead {
