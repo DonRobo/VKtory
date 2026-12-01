@@ -143,7 +143,10 @@ pub fn blend_factor(b: u32) -> ash::vk::BlendFactor {
         19 => B::ONE_MINUS_SRC1_ALPHA,
         20 => B::CONSTANT_ALPHA,
         21 => B::ONE_MINUS_CONSTANT_ALPHA,
-        _ => B::ONE,
+        _ => {
+            umem::loud::fail("blend factor outside D3D12's set (ONE assumed)", || format!("vkback: D3D12_BLEND {b}"));
+            B::ONE
+        }
     }
 }
 
@@ -151,11 +154,15 @@ pub fn blend_factor(b: u32) -> ash::vk::BlendFactor {
 pub fn blend_op(o: u32) -> ash::vk::BlendOp {
     use ash::vk::BlendOp as O;
     match o {
+        1 => O::ADD,
         2 => O::SUBTRACT,
         3 => O::REVERSE_SUBTRACT,
         4 => O::MIN,
         5 => O::MAX,
-        _ => O::ADD,
+        _ => {
+            umem::loud::fail("blend op outside D3D12's set (ADD assumed)", || format!("vkback: D3D12_BLEND_OP {o}"));
+            O::ADD
+        }
     }
 }
 
