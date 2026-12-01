@@ -115,7 +115,7 @@ fn pool() -> &'static Pool {
     static P: OnceLock<&'static Pool> = OnceLock::new();
     P.get_or_init(|| {
         let p: &'static Pool = Box::leak(Box::new(Pool { q: Default::default(), queued: Default::default(), done: Default::default() }));
-        let n = crate::envc!("VKB_TRANSLATE_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(4).max(1);
+        let n = 4;
         for i in 0..n {
             let _ = std::thread::Builder::new().name(format!("vkback-xlate{i}")).spawn(move || loop {
                 let (key, job) = {
