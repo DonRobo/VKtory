@@ -517,12 +517,10 @@ pub struct VulkanBackend {
     tex_keys: BTreeMap<u64, (frame::texture::TexKey, u64)>,
     /// Live: the description of each GPU-filled texture, kept for its refills.
     fill_info: HashMap<u64, std::sync::Arc<frame::texture::TextureInfo>>,
-    refresh_at: u64,
     pub refreshed: (u64, u64),
     /// Live: the textures filled from title memory that the PE side's write reports mark dirty
     /// (`texwatch`); only those are filled again (`VKB_TEX_POLL=1`: the old turns at presents).
     pub texw: texwatch::TexWatch,
-    tex_poll: bool,
     /// Live: image clears, uploads and GPU fills, recorded here instead of a submit and an idle
     /// wait each; submitted ahead of the next batch (`flush_setup`, `submit`).
     setup: Option<vk::CommandBuffer>,
@@ -573,7 +571,7 @@ pub struct VulkanBackend {
     mk_pool: vk::QueryPool,
     marks: Vec<(u32, &'static str, u64)>,
     cb_gen: u64,
-    /// Precise sync (default when batched; VKB_SYNC=global restores a barrier after every writing op).
+    /// Precise sync (when batched; `VKB_SYNC_OPS` turns it off with batching).
     precise: bool,
     /// Live (`use_direct_descriptors`): descriptors and strides are written by the CPU straight
     /// into host-visible (BAR) buffers when the op that needs them is recorded, as the D3D12 path
@@ -628,8 +626,6 @@ pub struct VulkanBackend {
     since: (vk::PipelineStageFlags2, vk::AccessFlags2),
     /// Ops recorded in the current epoch body.
     body_ops: u32,
-    /// Precise: keep one dynamic-rendering pass across consecutive draws to the same targets (VKB_MERGE_PASS=0 off).
-    merge_pass: bool,
     pass_open: Option<(Vec<TargetRef>, Option<TargetRef>, vk::Extent2D)>,
     bound: (vk::CommandBuffer, [vk::Pipeline; 2], [vk::PipelineLayout; 2]),
     marks_on: bool,
@@ -846,7 +842,7 @@ impl VulkanBackend {
                 lost: false,
                 submits: 0,
                 qpool: vk::QueryPool::null(),
-                qstats: crate::envc!("VKB_STATS").is_ok(),
+                qstats: false,
                 snap: None,
                 written: Default::default(),
                 texback: Default::default(),
@@ -872,9 +868,7 @@ impl VulkanBackend {
                 live: false,
                 tex_keys: BTreeMap::new(),
                 fill_info: HashMap::new(),
-                refresh_at: 0,
                 texw: Default::default(),
-                tex_poll: crate::envc!("VKB_TEX_POLL").is_ok_and(|v| v == "1"),
                 setup: None,
                 setup_ops: 0,
                 setup_temps: vec![],
@@ -918,7 +912,7 @@ impl VulkanBackend {
                 lat_next: Default::default(),
                 lat_pending: Default::default(),
                 fill_clock: Default::default(),
-                precise: crate::envc!("VKB_SYNC_OPS").is_err() && crate::envc!("VKB_SYNC").map_or(true, |v| v != "global"),
+                precise: crate::envc!("VKB_SYNC_OPS").is_err(),
                 need_barrier: false,
                 after_barrier: false,
                 att_written: HashSet::new(),
@@ -933,7 +927,6 @@ impl VulkanBackend {
                 narrow: crate::envc!("VKB_NARROW").map_or(true, |v| v != "0"),
                 since: (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
                 body_ops: 0,
-                merge_pass: crate::envc!("VKB_MERGE_PASS").map_or(true, |v| v != "0"),
                 clear_convert: true,
                 pass_open: None,
                 bound: (vk::CommandBuffer::null(), [vk::Pipeline::null(); 2], [vk::PipelineLayout::null(); 2]),
@@ -949,10 +942,9 @@ impl VulkanBackend {
             be.ts_pool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(TS_CAP), None).map_err(|e| format!("timestamp pool: {e}"))?;
             let tp = be.ts_pool;
             be.d.one_shot(|cb| be.d.dev.cmd_reset_query_pool(cb, tp, 0, TS_CAP))?;
-            if be.qstats {
-                let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | if be.d.mesh_queries { vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT } else { vk::QueryPipelineStatisticFlags::empty() };
-                be.qpool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(1).pipeline_statistics(flags), None).map_err(|e| format!("query pool: {e}"))?;
-            }
+            // The pipeline-statistics pool for live debugging (`debug_ops`), made at every start.
+            let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | if be.d.mesh_queries { vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT } else { vk::QueryPipelineStatisticFlags::empty() };
+            be.qpool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(1).pipeline_statistics(flags), None).map_err(|e| format!("query pool: {e}"))?;
             be.pcache_path = if crate::envc!("VKB_NO_PIPELINE_CACHE").ok().map(std::ffi::OsStr::new).is_some() { None } else { pipejob::cache_path(&be.d.instance.get_physical_device_properties(be.d.phys)) };
             be.pcache_off = pipejob::cache_skip_reason(std::env::var("MESA_VK_TRACE").ok().as_deref(), std::env::var("ENABLE_VULKAN_RENDERDOC_CAPTURE").ok().as_deref());
             let (cache, how) = pipejob::load_cache(&be.d.dev, be.pcache_path.as_ref(), be.pcache_off);
@@ -984,8 +976,7 @@ impl VulkanBackend {
         // Device-local: entries are written in command order through the staging copies (a CPU write would race recorded ops).
         let st = self.d.buffer(SLOT_STRIDES_BYTES, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC, false)?;
         self.one_shot_timed(|cb| unsafe { self.vk.cmd_fill_buffer(cb, st.buf, 0, vk::WHOLE_SIZE, 0) })?;
-        let bar = crate::envc!("VKB_ROOT_VRAM").is_ok();
-        let scratch = if bar { self.d.buffer_bar(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER)? } else { self.d.buffer(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER, true)? };
+        let scratch = self.d.buffer(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER, true)?;
         self.scratch = Some(scratch);
         unsafe {
             let code: Vec<u32> = include_bytes!(concat!(env!("OUT_DIR"), "/clamp.spv")).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
@@ -1213,7 +1204,6 @@ impl VulkanBackend {
     /// `d` under label `k`; `end` (profile clock, `tick::Tick::ns`) when it is one span of this thread
     /// that just ended; its own time is `lat::own_time`.
     fn pf_span(&self, k: &'static str, d: std::time::Duration, end: Option<u64>, n: u64) {
-        crate::selfread::attribute(k);
         let own = end.map_or(std::time::Duration::ZERO, |end| crate::lat::own_time(&mut self.prof_open.borrow_mut(), end, d));
         let mut p = self.prof.borrow_mut();
         // Few labels (about 80): a linear scan by address beats hashing the text; a hit moves one
@@ -1783,8 +1773,7 @@ impl VulkanBackend {
         v.iter().filter(|(_, (t, _))| *t > 0.0).take(24).chain(v.iter().filter(|(_, (t, _))| *t == 0.0)).map(|(k, (t, n))| format!("{k} {:.0} ms/{n}", t * 1e3)).collect::<Vec<_>>().join("; ")
     }
 
-    /// Live debugging: every op submitted and waited for alone, with pipeline statistics per draw
-    /// (needs VKB_STATS at start for the query pool).
+    /// Live debugging: every op submitted and waited for alone, with pipeline statistics per draw.
     pub fn debug_ops(&mut self, on: bool) {
         self.batch = !on;
         self.qstats = on && self.qpool != vk::QueryPool::null();
@@ -2698,7 +2687,7 @@ impl VulkanBackend {
         if self.watched(id) {
             self.watch_dump(id, words);
         }
-        let keep = self.precise && self.merge_pass && !self.qstats;
+        let keep = self.precise && !self.qstats;
         let merged = keep && self.same_pass() && !(self.rec.topology == 17 && !rect_gs);
         let mut colors = [vk::RenderingAttachmentInfo::default(); 8];
         let (mut ncolors, mut depth_att, mut has_stencil, mut att_layers) = (0usize, None, false, u32::MAX);
@@ -3408,12 +3397,11 @@ impl Backend for VulkanBackend {
         // D3D12 states: these bits are write states; any other non-zero state only reads.
         const WRITES: u32 = 0x4 | 0x8 | 0x10 | 0x100 | 0x400 | 0x1000;
         let read_only = |s: u32| s != 0 && s & WRITES == 0;
-        let skip_rr = crate::envc!("VKB_SYNC").map_or(true, |v| v != "title-all");
         let needed = b.iter().any(|x| match *x {
             // A split barrier's BEGIN_ONLY half needs no synchronisation; its END_ONLY half does.
-            B::Transition { flags, .. } if flags & 1 != 0 && skip_rr => false,
+            B::Transition { flags, .. } if flags & 1 != 0 => false,
             // Read state to read state: no memory hazard and no write to order against.
-            B::Transition { before, after, .. } if skip_rr && read_only(before) && read_only(after) => false,
+            B::Transition { before, after, .. } if read_only(before) && read_only(after) => false,
             _ => true,
         });
         self.sync_stats.title_barriers += 1;

@@ -44,7 +44,6 @@ export VKB_TRANSLATE_DIR=$B/translate-dir
 export VKB_DXIL_PROBE=${VKB_DXIL_PROBE:-$VKTORY_DATA/vkback/dxil-probe}
 export VICTORY_SHADER_LOOP_LIMIT=${VICTORY_SHADER_LOOP_LIMIT:-4096}
 export VKB_LIVE_DIR=$D/vk VKB_LIVE_LOG=$D/vk.log VKB_LIVE_SHOT=$D/shot
-export VKB_STATS=1
 export VICTORY_KEYS_FILE="Z:${D//\//\\}\\keys.txt"
 : > "$D/keys.txt"
 # shellcheck disable=SC2086

@@ -419,12 +419,12 @@ pub struct Workers {
     pub all: usize,
 }
 
-/// Pipeline workers during play (`VKB_PIPE_THREADS`, tune, default 3): few, beside the title's own
+/// Pipeline workers during play (3): few, beside the title's own
 /// threads. While the renderer waits for pipelines (a draw's wait, the compile hold) or the store's
 /// warm-up is starting recorded pipelines, every worker works ([`busy_threads`]: all cores but
 /// two), as the user asked (2026-11-27: the precompile used 3 of 16 cores while the game waited).
 pub fn play_threads() -> usize {
-    crate::envc!("VKB_PIPE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(3).max(1)
+    3
 }
 
 /// Workers while loading or waiting for pipelines: all cores but two (at least the play count).

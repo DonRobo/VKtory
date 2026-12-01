@@ -32,7 +32,6 @@ VKB_DRY                debug  vk-replay: no GPU work
 VKB_VALDUMP            debug  <pixel hash prefix>[:<w>x<h>]: every 32-bit value of that pixel shader at the probe point's 32x32 texels -> <shot>.valdump.bin (valdump.rs, jar)
 VKB_DXIL_PROBE         path   dxil-probe tool
 VKB_FILL               test   constant ramp into one R32_FLOAT texture
-VKB_XOR_DETILE         ab     SW_64KB_R_X textures get addresses (frame tiling.rs); =0 every XOR mode unaddressable
 VKB_LAT                debug  latency trace (lat.rs)
 VKB_FREC_ARM           debug  gpuprof on every frame of a window, slow frames kept (frec.rs)
 VKB_LIVE_CACHE         path   folder of the translations databases, one SQLite file per translator key (default <store>/db, without a store <VKB_LIVE_DIR>/shader-db; shaderdb.rs)
@@ -40,7 +39,6 @@ VKB_LIVE_DIR           path
 VKB_LIVE_LOG           path
 VKB_LIVE_SHOT          debug  screenshots
 VKB_MARKS              ab     per-op GPU timestamps (cost 5-20 ms; off for GPU busy figures)
-VKB_MERGE_PASS         ab     merged render passes (replay: within noise)
 VKB_MSDEBUG            debug  mesh shader debug
 VKB_NARROW             ab     narrow barrier scopes (replay: within noise)
 VKB_NOP_TIMING         debug  vk-replay
@@ -50,20 +48,14 @@ VKB_PEEK               debug
 VKB_POOL_TRIM_MS       debug runtime  command pool trim interval in ms; 0 = every retire (stress repro of the m2 device loss, residency.rs)
 VKB_DBUF0_SENTINEL     debug  1 = keep the old resource descriptor buffer after the move to BAR, storage bindings -> a canary checked once a second (m2 device-loss test, desccheck.rs)
 VKB_REC_THREADS        tune runtime   threads that record taped lists into Vulkan; 1 = every command on the renderer (tape.rs)
-VKB_PIPE_THREADS       tune   pipeline workers during play (default 3; all cores but two while waiting or warming, pipejob.rs)
 VKB_PREAPPLY           debug  vk-replay
-VKB_PRESENT_CALL       ab     present target from Present, not from the barrier hint
 VKB_PROBE              debug  vk-replay
 VKB_PTRACE_ANY         debug  prctl(PR_SET_PTRACER_ANY) for eu-stack
-VKB_REFRESH_MB         tune
 VKB_REFRESH_MS         tune
-VKB_ROOT_VRAM          ab     t254/scratch in BAR VRAM (replay: no difference, one run)
 VKB_RTCHECK            path   structure check: builder stages, header changes, bad instances per frame, to this file (rtcheck.rs, struct-writer)
 VKB_RTCHECK_OPS        debug  <frames>[:<times>]: per-op frames once a structure header is none for two frames (rtcheck.rs)
 VKB_SHADER_STORE       path   shader store folder (default ~/.local/share/victory/shader-store; 0: no recording, no warm-up; shaderstore.rs)
 VKB_SKIP_FILE          debug  pipelines to skip
-VKB_STATS              debug  pipeline statistics query
-VKB_SYNC               ab     global / title-all instead of precise sync (sync-bug bisect)
 VKB_SYNC_OPS           debug  submit and wait per op: the only way to pin a hang
 VKB_TEST_SHADER        debug  vk-replay
 VKB_TEXTURE_ROOM       ab     texture budget (texture code)
@@ -72,14 +64,11 @@ UMEM_BIND_MERGE        ab runtime     0 = one SparseMemoryBind per queued piece 
 UMEM_LAZY_UNBIND       option KEPT USER OPTION (default off, opt-in for play when performance is needed; UMEM_STRICT=1 forces it off; never in debug, crash-hunt or gate runs): unview leaves the GPU binding in place for up to UMEM_LAZY_UNBIND_MS, a bind of the range in that time replaces it, else it is unbound then, and always before its chunk range is freed. Deviation: GPU reads of an unviewed range see the old page instead of faulting, stray GPU writes corrupt that page instead of faulting (hides faults like m2) (umem binds.rs, title-waits row 6s4)
 UMEM_LAZY_UNBIND_MS    tune   how long an unviewed range may stay bound on the GPU under UMEM_LAZY_UNBIND before the sender unbinds it (default 1000 ms; umem binds.rs, title-waits row 6s4)
 UMEM_STRICT            debug  1 = umem takes no shortcut that hides GPU faults: forces UMEM_LAZY_UNBIND off (umem binds.rs, title-waits row 6s4)
-VKB_FAULT_SITES        debug  time and fault counts of the renderer's reads of its own memory (selfread.rs)
 VKB_TEXTURE_SWEEP      ab     texture sweep (texture code)
 VKB_TEX_LAZY           ab     vk-replay
-VKB_TEX_POLL           ab     texture polling (texture code)
 VKB_TITLE_KIND         ab     title memory kind in the replay (+11% in GTT, one run)
 VKB_TRACE              debug
 VKB_TRANSLATE_DIR      path
-VKB_TRANSLATE_THREADS  tune
 VKB_WATCH              debug  ranges (may be empty); with it <shot>.watch arms ranges and per-op frames during a run (watch.rs)
 VKB_WATCHMEM           debug
 VKB_WATCH_BIND         debug
@@ -88,7 +77,6 @@ VKB_WATCH_ROOT_AT      debug  only ops with a root view at these addresses are s
 VKB_WATCH_ROOT_KB      debug  KiB saved at each root view / constant address of a watched op (dump.rs watch_roots, gi-chain)
 VKB_WATCH_SAVE         debug  save a watched op's bindless views and images (dump.rs watch_save, hair); root views and fault pages too (watch_roots, fault_report)
 VKB_WATCH_SHADER       debug
-VKB_WINDOW             tune   collect window
 UMEM_TIMELINE          debug  1 = title memory mapping timeline: each hole a reader meets (texture fills, buffer views) is classed never mapped / after an unmap / race, with delays, in the stats line (umem timeline.rs, memtimeline)
 UMEM_BINDLOG           debug  umem sparse bind log (device-loss study, bindlog.rs)
 UMEM_MEMREPORT         debug  device memory by owner in the memory line (VRAM study, memreport.rs)

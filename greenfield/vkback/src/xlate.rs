@@ -1,6 +1,6 @@
 //! The translation pool (live): shader translations and rectangle geometry stages are made on
 //! background threads (translate-dir and dxil-spirv are processes, 0.1-1 s each;
-//! `VKB_TRANSLATE_THREADS`, 4), and what a pipeline still waits for of them.
+//! 4 threads), and what a pipeline still waits for of them.
 //!
 //! **The pool's threads are where the shader databases are read** (shaderdb.rs; hard rule, user
 //! 2026-11-28: no file IO on the renderer). The renderer asks memory (`shader::Mem`) whether a
@@ -115,7 +115,7 @@ fn pool() -> &'static Pool {
     static P: OnceLock<&'static Pool> = OnceLock::new();
     P.get_or_init(|| {
         let p: &'static Pool = Box::leak(Box::new(Pool { q: Default::default(), queued: Default::default(), done: Default::default() }));
-        let n = crate::envc!("VKB_TRANSLATE_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(4).max(1);
+        let n = 4;
         for i in 0..n {
             let _ = std::thread::Builder::new().name(format!("vkback-xlate{i}")).spawn(move || loop {
                 let (key, job) = {

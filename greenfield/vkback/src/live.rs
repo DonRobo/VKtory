@@ -1123,7 +1123,7 @@ impl Live {
                                 self.obj(resource, seq);
                             }
                             if let GroupBarrier::Texture { resource, layout, .. } = *b
-                                && layout[1] == 31 && crate::envc!("VKB_PRESENT_CALL").ok().map(std::ffi::OsStr::new).is_none()
+                                && layout[1] == 31
                             {
                                 self.present_hint = Some(resource);
                             }

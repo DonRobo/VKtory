@@ -425,12 +425,11 @@ to translate or compile new shaders are exempt and reported separately.
 
 ### Silent defaults for title values
 - **Goal:** a title value outside D3D12's set fails loudly (rule 32) instead of becoming a default.
-- **Known:** `fmt.rs:141` `blend_factor` `_ => ONE`, `fmt.rs:153` `blend_op` `_ => ADD`, `layout.rs:89` sampler
-  address mode `_ => CLAMP_TO_EDGE` (D3D12's CLAMP = 3 rides on that arm: make it explicit), `copysub.rs:95`
-  `footprint_len` assumes 4 bytes for an unmapped format, `pipestate.rs:165` clamps the render-target count to 8
-  silently (`pipejob.rs:366` indexes past it; use `beyond_d3d12` where the description is decoded). The extra
-  words of the ListResetX, CopyResourceX and CopyTextureRegionX records are ignored (`live.rs:1051`, "not decoded
-  yet"): decode them or show they carry nothing.
+- **Done (#82):** unknown blend factor, blend op, sampler address mode and copy footprint format now count a rule-32
+  error (D3D12's ADD and CLAMP are explicit arms).
+- **Known (left):** `pipestate.rs` clamps the render-target count to 8 silently (`pipejob.rs` indexes past it; use
+  `beyond_d3d12` where the description is decoded). The extra words of the ListResetX, CopyResourceX and
+  CopyTextureRegionX records are ignored (`live.rs`, "not decoded yet"): decode them or show they carry nothing.
 - **Start:** the sites above.
 
 ### CopyResource onto itself
@@ -737,10 +736,7 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** no handling for formats, values or callers that cannot occur (AGENTS.md "Less code wins", existing
   code too); where the case is impossible, it fails loudly instead.
 - **Known (sweep 2026-12-01):**
-  - Format arms no producer reaches (every image format comes from `fmt::dxgi`): 9 arms in `fmt.rs`
-    `is_vk_integer` (B8G8R8A8_UINT/SINT, A8B8G8R8_UINT/SINT, A2B10G10R10_SINT, A2R10G10B10_UINT/SINT, R64_UINT/SINT),
-    7 in `clear.rs` `color_value` (3-channel 8/16-bit, A2R10G10B10_UINT, B8G8R8A8_UINT), A8B8G8R8_SRGB in `fmt.rs`
-    `linear_of` (its "93 -> 88" doc is wrong) and in `present/scale.rs:81`.
+  - ~~Format arms no producer reaches~~ removed by #83.
   - Items with no caller: `zero_range` (`lib.rs:1907`), trait `GpuMemory` (`frame/src/backend.rs:168`),
     `Warm::is_known`, `vicrec` `Entry::is_draw`, `umem` `Memory::lookup_table`, the `_unused` stub (`lib.rs:4244`),
     the unread `_sample` parameter of `view_for`.
@@ -880,13 +876,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `0x80001f000000`, device lost at present ~920. Bind log: two 235.0 MiB buffers in the 32-bit window, the descriptor
   buffer before and after `use_direct_descriptors` moves it (the first, at the window base, is unbound; the second
   at `0x0f800000` stays, ending `0x1e300000`); nothing ever covers the fault page, 13 MiB past the second's end.
-  The fault address is exactly twice the second buffer's (guess: a base added twice somewhere; vkback's own offsets
-  are 0, tape.rs). Next: find the dispatch/draw that faults (the last submission's pipelines; a bound check on
+  (The fault address being twice the second buffer's was a coincidence; see the RDNA2 log below.) vkback's own
+  descriptor-buffer offsets are 0 (tape.rs). Next: find the dispatch/draw that faults (the last submission's pipelines; a bound check on
   descriptor indices in a diagnostics build) and whether its index or its base is wrong. Runs: <scratch>/ss75.
   **Third card (issue #75 comment):** RX 6650 XT (RDNA2, 8 GB): Series S always faults seconds into loading, Series X
-  never; same SQC data read, `PERMISSION_FAULTS 3`, at `0x800023000000`, device lost at present 820. RDNA2's larger
-  descriptors make the descriptor buffer bigger; if the fault is again twice the second buffer's address, that
-  buffer sits at `0x11800000` there (a bind log on that card answers it).
+  never; same SQC data read, `PERMISSION_FAULTS 3`, at `0x800023000000`, device lost at present 820.
+  **Its bind log (Seen on: 900b465) rules out "twice the address":** the descriptor buffer is `0x11100000` long
+  there, moved to `0x11200000`, ending `0x22300000`; the fault is `0xd00000` (13 MiB) past that end, **the same
+  distance past the end as on the reference card** (`0x1e300000` -> `0x1f000000`), with a different buffer size.
+  So: a read a fixed number of bytes past the end of the moved descriptor buffer, not a descriptor-size-scaled
+  index (that would scale with RDNA2's bigger descriptors). The RX 9060 XT faults (`0x1e800000`, `0x1e96a000`) are
+  5-6.4 MiB past the same end. Its cursor image freezes after the loss on X11 (xmonad), probably the GPU
+  reset's effect on the display; a clean quit leaves it fine.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
