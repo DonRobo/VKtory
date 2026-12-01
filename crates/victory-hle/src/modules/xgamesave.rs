@@ -391,6 +391,7 @@ struct Container {
     name: String,
     dir: PathBuf,
 }
+#[derive(Clone)]
 struct Update {
     name: String,
     dir: PathBuf,
@@ -1015,10 +1016,19 @@ extern "system" fn delete_blob(_: This, update: *mut Update, name: *const c_char
 
 extern "system" fn submit_async(_: This, update: *const Update, block: *mut AsyncBlock) -> HRESULT {
     let call = savelog::start("SubmitUpdateAsync");
-    let outcome = get(update).map_or(E_INVALIDARG, Update::submit);
     let detail = update_detail(update);
-    let hr = xasync::finished(block, (&raw const SUBMIT).cast(), outcome);
-    call.end(hr, format_args!("{detail} outcome={:#010x} queue={}", outcome as u32, queue_of(block)))
+    let Some(u) = get(update).cloned() else {
+        let hr = xasync::finished(block, (&raw const SUBMIT).cast(), E_INVALIDARG);
+        call.end(hr, format_args!("{detail} outcome={:#010x} queue={}", E_INVALIDARG as u32, queue_of(block)));
+        return hr;
+    };
+    // The title's queue does not need its thread blocked on fsync: run the submit here and
+    // complete the async call when it is done (docs/TASKS.md 'Save calls on the title thread').
+    let hr = xasync::pending_with(block, (&raw const SUBMIT).cast(), move || {
+        let outcome = u.submit();
+        if outcome < 0 { Err(outcome) } else { Ok(Vec::new()) }
+    });
+    call.end(hr, format_args!("{detail} pending queue={}", queue_of(block)))
 }
 
 /// An update's container, display name and blob changes, for the save log.
