@@ -319,7 +319,6 @@ pub struct VulkanBackend {
     views_of: HashMap<vk::Image, Vec<ViewKey>>,
     /// `over_line`'s sum of target bytes and when it was taken.
     target_bytes: std::cell::Cell<(Option<std::time::Instant>, u64)>,
-    nulls: HashMap<(u32, bool), (Img, vk::ImageView)>,
     pipelines: HashMap<u64, PipelineInfo>,
     built: HashMap<u64, Pipe>,
     heaps: HashMap<u64, Heap>,
@@ -763,7 +762,6 @@ impl VulkanBackend {
                 views: HashMap::new(),
                 views_of: HashMap::new(),
                 target_bytes: Default::default(),
-                nulls: HashMap::new(),
                 pipelines: HashMap::new(),
                 built: HashMap::new(),
                 heaps: HashMap::new(),
@@ -4188,10 +4186,6 @@ impl Drop for VulkanBackend {
                 self.d.dev.destroy_image_view(v, None);
             }
             for (_, i) in self.images.drain() {
-                self.d.dev.destroy_image(i.image, None);
-                self.d.dev.free_memory(i.mem, None);
-            }
-            for (_, (i, _)) in self.nulls.drain() {
                 self.d.dev.destroy_image(i.image, None);
                 self.d.dev.free_memory(i.mem, None);
             }

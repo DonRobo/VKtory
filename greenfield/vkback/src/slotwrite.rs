@@ -417,9 +417,14 @@ impl VulkanBackend {
                 }
             }
         }
-        let r = if resource == 0 {
-            self.null_view(desc[1], !srv)
-        } else {
+        // D3D12's shader view of resource 0 is a null descriptor, as vkd3d-proton makes it
+        // (docs/learnings/parity.md). A robustness2 null descriptor reads zero for every
+        // dimension and format; a 1x1 image with no fill reads whatever its memory held.
+        if resource == 0 {
+            self.write_null_slot(index);
+            return Exit::Final("the words name no image (resource 0)");
+        }
+        let r = {
             let Some(img) = self.images.get(&resource) else {
                 let (f, lazy) = (self.frame_no, self.lazy.contains_key(&resource));
                 self.fail("view of a resource without an image", || format!("{resource:#x} {} lazy {lazy}", gone_text(resource, f)));
@@ -732,7 +737,9 @@ mod tests {
         // structure-view exits (shader and placed shader view of dimension 11): `Exit::Written`, the
         // slot shows all such a view has to show (a null descriptor; its address is in the tables).
         // 32 with vram-3's: a copy let go because its source went, whose memory is not back (`Exit::Retry`).
-        assert_eq!(returns, 32, "write_slot's returns changed: name the new exit and update this count");
+        // 33 with the resource-0 image view: the title's null resource is a null descriptor, like
+        // its buffer view (`Exit::Final`), not an unfilled 1x1 image.
+        assert_eq!(returns, 33, "write_slot's returns changed: name the new exit and update this count");
         assert_eq!(body.matches("Exit::Retry").count(), 10, "the exits tried again");
     }
 }
