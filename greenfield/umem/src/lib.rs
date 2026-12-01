@@ -87,6 +87,16 @@ impl From<vk::Result> for Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The create flags and usage of a title window's sparse buffer (`Memory::window`, checked at setup).
+fn window_kind() -> (vk::BufferCreateFlags, vk::BufferUsageFlags) {
+    use vk::BufferUsageFlags as U;
+    (vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY
+        | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY,
+     U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
+        | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
+        | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER)
+}
+
 /// CPU protection of a mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prot { None, Read, ReadWrite }
@@ -234,9 +244,6 @@ pub struct Stats {
     /// Lock-free lookups that answered "not mapped" for a mapping caught in a change
     /// (`Lookup::busy_answers`, audit U3).
     pub lookup_busy: u64,
-    /// Sparse windows created without the DMA-BUF handle type because the driver does not offer
-    /// the combination (`window`); their binds of exported chunks keep VUID-02730.
-    pub windows_without_dma_buf: u64,
 }
 
 /// A chunk's Vulkan objects before they are booked (`Memory::make_chunk`, `Memory::enter_chunk`).
@@ -502,6 +509,19 @@ impl Memory {
             let has = |n: &std::ffi::CStr| avail.iter().any(|e| e.extension_name_as_c_str().map(|x| x == n).unwrap_or(false));
             for need in [ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME] {
                 if !has(need) { return Err(Error::Setup(format!("missing device extension {need:?}"))); }
+            }
+            // The title windows are sparse buffers that bind exported chunks (`window`): the driver
+            // must offer DMA-BUF export for that kind of buffer. Deliberately unhandled otherwise
+            // (AGENTS.md rule 36): binding exported memory into a buffer without it is invalid.
+            {
+                let (flags, usage) = window_kind();
+                let info = vk::PhysicalDeviceExternalBufferInfo::default().flags(flags).usage(usage)
+                    .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+                let mut props = vk::ExternalBufferProperties::default();
+                instance.get_physical_device_external_buffer_properties(pdev, &info, &mut props);
+                if !props.external_memory_properties.compatible_handle_types.contains(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT) {
+                    return Err(Error::Setup("the driver offers no DMA-BUF export for sparse buffers (the title windows): deliberately unhandled".into()));
+                }
             }
             let has_budget = has(ash::ext::memory_budget::NAME);
             let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr(), ash::ext::external_memory_dma_buf::NAME.as_ptr()];
@@ -969,35 +989,14 @@ impl Memory {
         if let Some(w) = st.windows.get(&idx) { return Ok(*w); }
         let want = BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT);
         let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
-        use vk::BufferUsageFlags as U;
-        let flags = vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY
-            | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
-        let usage = U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
-            | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
-            | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER;
+        let (flags, usage) = window_kind();
         // The chunks bound into this window are exported as DMA-BUFs (`make_chunk`), so a sparse
         // bind of that memory needs the window to declare the same handle type
-        // (VUID-VkSparseMemoryBind-memory-02730). Where the driver does not offer the combination
-        // the window stays plain and the fallback is counted, as #30 does for images.
+        // (VUID-VkSparseMemoryBind-memory-02730). That the driver offers it is checked at setup.
         let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let dma_buf_ok = unsafe {
-            let info = vk::PhysicalDeviceExternalBufferInfo::default()
-                .flags(flags).usage(usage)
-                .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-            let mut props = vk::ExternalBufferProperties::default();
-            self.instance.get_physical_device_external_buffer_properties(self.pdev, &info, &mut props);
-            props.external_memory_properties.compatible_handle_types
-                .contains(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
-        };
-        let mut ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags).usage(usage)
-            .push_next(&mut cap);
-        if dma_buf_ok {
-            ci = ci.push_next(&mut ext);
-        } else {
-            st.stats.windows_without_dma_buf += 1;
-            self.log(&format!("sparse window {idx} without the DMA-BUF handle type (driver does not offer it); binds of exported chunks keep VUID-02730"));
-        }
+        let ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags).usage(usage)
+            .push_next(&mut cap).push_next(&mut ext);
         let buffer = unsafe { self.device.create_buffer(&ci, None)? };
         let da = unsafe { self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer)) };
         // RADV adds a constant (its PRT bit) to sparse addresses; it must be the same for all windows.
