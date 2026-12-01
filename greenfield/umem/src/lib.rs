@@ -234,6 +234,9 @@ pub struct Stats {
     /// Lock-free lookups that answered "not mapped" for a mapping caught in a change
     /// (`Lookup::busy_answers`, audit U3).
     pub lookup_busy: u64,
+    /// Sparse windows created without the DMA-BUF handle type because the driver does not offer
+    /// the combination (`window`); their binds of exported chunks keep VUID-02730.
+    pub windows_without_dma_buf: u64,
 }
 
 /// A chunk's Vulkan objects before they are booked (`Memory::make_chunk`, `Memory::enter_chunk`).
@@ -967,15 +970,35 @@ impl Memory {
         let want = BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT);
         let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
         use vk::BufferUsageFlags as U;
-        let buffer = unsafe {
-            self.device.create_buffer(&vk::BufferCreateInfo::default().size(WIN_SIZE)
-                .flags(vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY
-                    | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY)
-                .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
-                    | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
-                    | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER)
-                .push_next(&mut cap), None)?
+        let flags = vk::BufferCreateFlags::SPARSE_BINDING | vk::BufferCreateFlags::SPARSE_RESIDENCY
+            | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
+        let usage = U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
+            | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
+            | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER;
+        // The chunks bound into this window are exported as DMA-BUFs (`make_chunk`), so a sparse
+        // bind of that memory needs the window to declare the same handle type
+        // (VUID-VkSparseMemoryBind-memory-02730). Where the driver does not offer the combination
+        // the window stays plain and the fallback is counted, as #30 does for images.
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let dma_buf_ok = unsafe {
+            let info = vk::PhysicalDeviceExternalBufferInfo::default()
+                .flags(flags).usage(usage)
+                .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+            let mut props = vk::ExternalBufferProperties::default();
+            self.instance.get_physical_device_external_buffer_properties(self.pdev, &info, &mut props);
+            props.external_memory_properties.compatible_handle_types
+                .contains(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
         };
+        let mut ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags).usage(usage)
+            .push_next(&mut cap);
+        if dma_buf_ok {
+            ci = ci.push_next(&mut ext);
+        } else {
+            st.stats.windows_without_dma_buf += 1;
+            self.log(&format!("sparse window {idx} without the DMA-BUF handle type (driver does not offer it); binds of exported chunks keep VUID-02730"));
+        }
+        let buffer = unsafe { self.device.create_buffer(&ci, None)? };
         let da = unsafe { self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer)) };
         // RADV adds a constant (its PRT bit) to sparse addresses; it must be the same for all windows.
         let bias = da.wrapping_sub(idx << WIN_SHIFT);
