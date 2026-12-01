@@ -83,21 +83,15 @@ pub fn dxgi(f: u32, depth_ok: bool) -> Option<(F, u32)> {
         119 => (F::R16_UNORM, 2),
         120 if depth_ok => (F::D16_UNORM_S8_UINT, 4),
         120 => (F::R8_UINT, 1),
-        91 => (F::B8G8R8A8_SRGB, 4),
-        _ => {
-            let m = frame::vkformat::vk_format(f).filter(|m| m.vk != 0)?;
-            // Bytes per texel (per block) from the console layout's table, not a guess of 4
-            // (115, B4G4R4A4, is 2).
-            // A format the table lacks still gets 4 (as before), but loudly (rule 32).
-            let bytes = frame::tiling::format(f).map_or_else(
-                || {
-                    umem::loud::fail("format without bytes per texel in the tiling table (4 assumed)", || format!("vkback: DXGI format {f} -> Vulkan {}", m.vk));
-                    4
-                },
-                |t| t.bytes,
-            );
-            (F::from_raw(m.vk as i32), bytes)
-        }
+        91 | 93 => (F::B8G8R8A8_SRGB, 4),
+        // X8 forms and the shared typeless name (DXGI 88/90/92/93) name the same Vulkan
+        // format as their typed twins; the console keeps X8 in the description. Bytes per
+        // texel come from the console's layout table, not a guess of 4 (115 is 2).
+        67 => (F::E5B9G9R9_UFLOAT_PACK32, 4),
+        88 | 90 | 92 => (F::B8G8R8A8_UNORM, 4),
+        115 => (F::A4R4G4B4_UNORM_PACK16, 2),
+        // A format the console's layout table cannot price has no Vulkan format here.
+        _ => return None,
     })
 }
 

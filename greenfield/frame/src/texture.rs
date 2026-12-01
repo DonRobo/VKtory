@@ -26,7 +26,6 @@
 use crate::d3d::ResourceDesc;
 use crate::hostbin::{HostIndex, HostTexture};
 use crate::tiling::{self, Dimension, Swizzle, TextureDesc};
-use crate::vkformat::{VkMap, vk_format};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TexKey {
@@ -101,7 +100,6 @@ pub struct TextureInfo {
     pub mips: u32,
     pub samples: u32,
     pub format: u32,
-    pub vk: Option<VkMap>,
     /// Format of the contents bytes (differs from `format` when the host
     /// copy uses a stand-in).
     pub contents_format: u32,
@@ -234,7 +232,6 @@ impl TextureInfo {
             mips,
             samples: desc.samples.max(1),
             format: desc.format,
-            vk: vk_format(desc.format),
             contents_format,
             tiling,
             swizzle: sw.map(|s| s.0),
