@@ -157,7 +157,7 @@ pub const RAW_TWIN: u32 = 1 << 21;
 /// (`VkPipelineLayoutCreateInfo-descriptorType-03018` and friends), and the storage-buffer pair
 /// alone was 2 over.
 pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
-    let typed = heap_slots.max(1);
+    let typed = heap_slots;
     let twin = typed.saturating_add(RAW_TWIN);
     [typed, typed, typed, typed, twin, twin, typed]
 }
