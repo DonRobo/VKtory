@@ -1,3 +1,4 @@
+#![deny(unsafe_op_in_unsafe_fn)]
 //! `VulkanBackend`: drives the frame replayer's `Backend` on Vulkan (RADV),
 //! with shaders from victory-shader -> dxil-spirv (greenfield/shaders).
 //!

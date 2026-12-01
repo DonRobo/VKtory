@@ -1,3 +1,4 @@
+#![deny(unsafe_op_in_unsafe_fn)]
 //! Reader for VIctory's console-level capture format (`VICREC02`) and a
 //! restore of the capture's title memory at the recorded addresses.
 //!
