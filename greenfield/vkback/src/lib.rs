@@ -3050,8 +3050,8 @@ impl VulkanBackend {
     fn copy_memory_range(&mut self, cb: vk::CommandBuffer, mut dst: u64, mut src: u64, mut len: u64) {
         let (dst0, src0, len0) = (dst, src, len);
         rtcheck::copy(dst, src, len);
-        crate::maporder::check(src, len);
-        crate::maporder::check(dst, len);
+        crate::maporder::check(src, len, crate::maporder::COPY_SRC);
+        crate::maporder::check(dst, len, crate::maporder::COPY_DST);
         let cb = self.pre_op(cb, "op: copy");
         while len > 0 {
             let (Some(d), Some(s)) = (self.tm.as_ref().and_then(|t| t.locate(dst)), self.tm.as_ref().and_then(|t| t.locate(src))) else {

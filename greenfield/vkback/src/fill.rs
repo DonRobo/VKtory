@@ -333,7 +333,7 @@ impl VulkanBackend {
         {
             let Some(tm) = self.tm.as_ref() else { return Ok(Prepared::Never) };
             // The fill reads these bytes for the work being recorded (map-order counter).
-            crate::maporder::check(address, tiled_bytes);
+            crate::maporder::check(address, tiled_bytes, crate::maporder::FILL);
             let mut at = 0u64;
             let mut gap = None;
             while at < tiled_bytes {

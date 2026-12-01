@@ -129,7 +129,7 @@ impl TitleMemory {
     /// read 0 past the first 64 KiB (vk36: 3.58M views cut, the culling's instance table among them).
     pub fn locate_span(&self, addr: u64, len: u64) -> Option<umem::GpuLocation> {
         // Every caller sets up a read (or write) of these bytes for the work being recorded (map-order counter).
-        crate::maporder::check(addr, len);
+        crate::maporder::check(addr, len, crate::maporder::WRITE);
         self.m.locate_span(addr as usize, len)
     }
 
