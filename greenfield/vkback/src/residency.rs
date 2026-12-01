@@ -209,6 +209,7 @@ impl VulkanBackend {
                 continue;
             }
             let Some(img) = self.images.remove(&id) else { continue };
+            self.tex_in_place.layouts.remove(&img.image);
             to_free -= img_bytes(&img) as i64;
             let key = self.tex_key_of(id);
             self.lazy.insert(id, (img.desc, key));

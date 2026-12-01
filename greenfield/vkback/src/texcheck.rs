@@ -179,8 +179,12 @@ impl VulkanBackend {
             };
             let copy = vk::BufferImageCopy::default()
                 .buffer_offset(0)
+                // The title's rows are `pitch` bytes apart (256-byte padded): the buffer takes the same rows,
+                // so both sides compare row for row (0 would pack the rows tightly).
+                .buffer_row_length((pitch / u64::from(img.bpp)) as u32)
                 .image_subresource(vk::ImageSubresourceLayers::default().aspect_mask(vk::ImageAspectFlags::COLOR).mip_level(0).base_array_layer(0).layer_count(1))
                 .image_extent(vk::Extent3D { width: w, height: h, depth: 1 });
+            // SAFETY: `cb` is recording; the image is alive in GENERAL (in place) and `b` is a transfer destination.
             let recorded = self.record_setup(|d, cb| unsafe {
                 d.dev.cmd_copy_image_to_buffer(cb, img.image, vk::ImageLayout::GENERAL, b.buf, &[copy]);
                 let bar = vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::TRANSFER_WRITE).dst_access_mask(vk::AccessFlags::HOST_READ);
@@ -207,6 +211,7 @@ impl VulkanBackend {
         if self.tex_in_place.texcheck.items.is_empty() {
             return vec![];
         }
+        // SAFETY: the renderer's own timeline semaphore, alive for the backend's life.
         let done = unsafe { self.d.dev.get_semaphore_counter_value(self.timeline) }.unwrap_or(0) >= self.tex_in_place.texcheck.serial;
         if !done {
             self.tex_in_place.texcheck.presents += 1;
@@ -228,7 +233,10 @@ impl VulkanBackend {
                 self.d.free_buf(b);
                 continue;
             }
+            // SAFETY: `b` is a mapped readback buffer of `len` bytes whose copy the timeline says is done.
             let image = unsafe { std::slice::from_raw_parts(b.ptr, len as usize) };
+            // SAFETY: umem backs `[address, address + len)` (checked just above); title memory is unmapped only
+            // through umem on the title's threads (a diagnostic behind the texcheck trigger).
             let title = unsafe { std::slice::from_raw_parts(address as *const u8, len as usize) };
             // Both sides are the same 256-byte-padded linear rows (the image is bound over the title bytes).
             let row = pitch as usize;
