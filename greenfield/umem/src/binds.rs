@@ -48,18 +48,6 @@ use std::sync::Mutex;
 /// Binds queued before a flush is forced (one vkQueueBindSparse carries them all).
 const MAX_PENDING: usize = 1024;
 
-/// `UMEM_BIND_COALESCE` (ab, default on; `0` = off). Owner: streaming-3. Reason: the title unviews an
-/// address and views it again before the next flush, and "a range changed twice in one batch" then
-/// forced a flush of its own: one vkQueueBindSparse per ~75 binds, under the state lock, 744 ms per
-/// 5 s of the lock's hold in the streaming dip (streaming.md, hand-off 3). With it, a pending bind or
-/// unbind of exactly the same range is replaced instead: the GPU never sees the state in between,
-/// since the flush still comes before the next reader submission (`bind_wait`), after the reader work
-/// before it. Off: the earlier flush rule, for the device-loss hunt (devlost-3) should a loss ever
-/// point at binds. Removal: once a loss study no longer needs the old rule, the switch goes and
-/// coalescing stays. Runtime switch (`crate::switches`): read per queued bind, and both rules leave
-/// the queue in a state either rule handles (a flush or a replaced pending bind).
-pub(crate) static COALESCE: crate::switches::Switch = crate::switches::Switch::new("UMEM_BIND_COALESCE", crate::switches::Kind::Flag, 1);
-
 /// `UMEM_BIND_MERGE` (ab, default on; `0` = off). Owner: streaming-4. Reason: RADV's
 /// vkQueueBindSparse costs ~40 us per SparseMemoryBind in the streaming dip, and an unbind that
 /// splits a range costs O(ranges bound in the buffer): 64 x 64 KiB unbinds 73 ms per call against
@@ -387,7 +375,9 @@ impl Memory {
         // is exactly this range: it is replaced (pending ranges never overlap each other, so the
         // last one starting before `e` is the only one that can).
         let overlap = st.pending_ranges.range(..e).next_back().filter(|(_, &pe)| pe > s).map(|(&ps, &pe)| (ps, pe));
-        if overlap == Some((s, e)) && COALESCE.on() {
+        // A pending bind or unbind of exactly the same range is replaced: the GPU never sees the
+        // state in between, since the flush still comes before the next reader submission.
+        if overlap == Some((s, e)) {
             self.drop_pending(st, s, e);
             bindlog::coalesced(s, e - s);
         } else if overlap.is_some() || st.pending.len() >= MAX_PENDING {

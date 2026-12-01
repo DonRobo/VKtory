@@ -575,7 +575,7 @@ impl Memory {
                 let mut deriv = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
-                if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
+                if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); }
                 if has(ash::khr::fragment_shader_barycentric::NAME) { exts.push(ash::khr::fragment_shader_barycentric::NAME.as_ptr()); g2 = g2.push_next(&mut bary); }
                 if has(ash::khr::shader_quad_control::NAME) { exts.push(ash::khr::shader_quad_control::NAME.as_ptr()); g2 = g2.push_next(&mut quad); }
                 if has(ash::khr::shader_maximal_reconvergence::NAME) { exts.push(ash::khr::shader_maximal_reconvergence::NAME.as_ptr()); g2 = g2.push_next(&mut maxrec); }
@@ -629,6 +629,14 @@ impl Memory {
                 let mut report_f = vk::PhysicalDeviceDeviceMemoryReportFeaturesEXT::default();
                 if report { exts.push(ash::ext::device_memory_report::NAME.as_ptr()); g2 = g2.push_next(&mut report_f); }
                 instance.get_physical_device_features2(pdev, &mut g2);
+                // primitiveFragmentShadingRateMeshShader cannot be enabled without primitiveFragmentShadingRate
+                // (VUID-...meshShader-07033); no translated program writes a per-primitive shading rate. Queried
+                // on its own and chained after the main query, so that query cannot set the bit again.
+                if has(ash::ext::mesh_shader::NAME) {
+                    instance.get_physical_device_features2(pdev, &mut vk::PhysicalDeviceFeatures2::default().push_next(&mut mesh));
+                    mesh.primitive_fragment_shading_rate_mesh_shader = vk::FALSE;
+                    g2 = g2.push_next(&mut mesh);
+                }
                 let mut report_ci = vk::DeviceDeviceMemoryReportCreateInfoEXT::default().pfn_user_callback(Some(memreport::callback));
                 let mut dci = vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut g2);
                 if va_report { dci = dci.push_next(&mut vaf); }
@@ -750,7 +758,6 @@ impl Memory {
         let st = crate::lockwait::lock(&self.state).unwrap();
         Stats { lookup_busy: self.lookup.busy_answers(), ..st.stats }
     }
-    pub fn lookup_table(&self) -> &Lookup { &self.lookup }
 
     fn log(&self, s: &str) { (self.cfg.log)(s) }
 
@@ -1009,6 +1016,7 @@ impl Memory {
     }
 
     /// Enter a mapping into the lookup (and queue its bind).
+    #[allow(clippy::too_many_arguments)]
     fn insert_mapping(&self, st: &mut State, start: usize, len: u64, block: u64, chunk: u32, chunk_off: u64, bind: bool, cpu: bool) -> Result<()> {
         let _t = crate::span!("book insert_mapping");
         let mut recs = Vec::new();
@@ -1069,7 +1077,7 @@ impl Memory {
                     // caller unmaps it after the carve): a sampled range's bytes are hashed now.
                     st.stale_count += 1;
                     // (A GPU-only piece has no CPU view to hash: never sampled.)
-                    let sample = (m.cpu && st.stale_count % STALE_SAMPLE == 0).then(|| unsafe { content_hash(from as *const u8, to - from) });
+                    let sample = (m.cpu && st.stale_count.is_multiple_of(STALE_SAMPLE)).then(|| unsafe { content_hash(from as *const u8, to - from) });
                     let made = std::time::Instant::now();
                     st.stale.insert(from, Stale { end: to, chunk: m.chunk, chunk_off: m.chunk_off + (from - ms) as u64, made, sample });
                     st.stale_age.push_back((made, from));
@@ -1123,7 +1131,7 @@ impl Memory {
     }
 
     fn check_range(addr: usize, len: u64) -> Result<()> {
-        if addr as u64 % PAGE != 0 || len % PAGE != 0 || len == 0 { return Err(Error::Invalid("address and length must be 4 KiB aligned, length > 0")); }
+        if !(addr as u64).is_multiple_of(PAGE) || !len.is_multiple_of(PAGE) || len == 0 { return Err(Error::Invalid("address and length must be 4 KiB aligned, length > 0")); }
         if addr as u64 + len > ADDR_LIMIT { return Err(Error::Invalid("address above 2^48")); }
         Ok(())
     }

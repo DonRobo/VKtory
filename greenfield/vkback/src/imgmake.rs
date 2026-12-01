@@ -8,7 +8,7 @@ impl VulkanBackend {
         // Past the VRAM line, a texture filled from title memory goes to GTT (`texture_place`, srclife.rs); taken here
         // so no other image takes it.
         let gtt_wanted = std::mem::take(&mut self.life.next_in_gtt);
-        if let Some(k) = key.filter(|_| self.live && self.linear_inplace) {
+        if let Some(k) = key.filter(|_| self.live) {
             let t0 = crate::tick::Tick::now();
             let made = self.make_linear_in_place(desc, k)?;
             self.pf("img:  linear in place (try)", t0);
@@ -140,7 +140,7 @@ impl VulkanBackend {
                 if crate::fmt::is_bc(fmt) {
                     self.clear_compressed(image, desc, mips, layers)?;
                 } else {
-                    self.record_setup(|d, cb| unsafe {
+                    self.record_setup(|d, cb| {
                         if is_depth {
                             d.dev.cmd_clear_depth_stencil_image(cb, image, vk::ImageLayout::GENERAL, &clear_depth, &[range]);
                         } else {
@@ -255,12 +255,12 @@ impl VulkanBackend {
     /// `targets_at[address] = id`, with the ids' counts (`target_ids`) kept.
     pub(crate) fn target_at(&mut self, address: u64, id: u64) {
         *self.target_ids.entry(id).or_insert(0) += 1;
-        if let Some(old) = self.targets_at.insert(address, id) {
-            if let Some(n) = self.target_ids.get_mut(&old) {
-                *n -= 1;
-                if *n == 0 {
-                    self.target_ids.remove(&old);
-                }
+        if let Some(old) = self.targets_at.insert(address, id)
+            && let Some(n) = self.target_ids.get_mut(&old)
+        {
+            *n -= 1;
+            if *n == 0 {
+                self.target_ids.remove(&old);
             }
         }
     }
