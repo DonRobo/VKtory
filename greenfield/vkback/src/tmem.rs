@@ -4,7 +4,7 @@
 use frame::scan::Scan;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use umem::{Block, Kind, Memory};
+use umem::{Block, Memory};
 
 const PAGE: u64 = 64 << 10;
 
