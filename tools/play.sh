@@ -7,6 +7,8 @@
 #   AUTOPRESS=0     do not press Enter (pad A) at start-up; by default it is pressed every 2 s until the
 #                   world shows (>= 1000 draws a frame three samples in a row), then you drive
 #   STORE_WARM=0    skip the shader store's warm step (tools/store-warm.sh)
+#   VKTORY_CONSOLE=series-s   run the title's Series S version (default: series-x); the console the title
+#                   sees is also written to <run>/console.txt
 #   MEASURE=1       with VKTORY_LOCK=1: also hold the build lock for the whole run (measurement runs)
 #   EXTRA_ENV="A=1 B=2"  more switches (each VKB_*/UMEM_*/VICTORY_* switch is documented where it is read;
 #                   the list is greenfield/tools/policy/toggles.txt)
@@ -55,10 +57,19 @@ autopress() {
 run() {
     [ "${AUTOPRESS:-1}" = 1 ] && { autopress > "$D/autopress.txt" 2>&1 & }
     local rc=0
+    # The title's console model comes from its command line (`apps/victory/src/main.rs`). Pass it
+    # through explicitly so a run can be repeated in Series S mode (docs/TASKS.md, "Series S at parity").
+    local console=${VKTORY_CONSOLE:-series-x} console_args=()
+    case "$console" in
+        series-x) console_args=() ;;
+        series-s) console_args=(--console series-s) ;;
+        *) echo "VKTORY_CONSOLE=$console (want series-x or series-s)" >&2; return 2 ;;
+    esac
+    printf '%s\n' "$console" > "$D/console.txt"
     if [ -n "${RUN_SECS:-}" ] && [ "$RUN_SECS" != 0 ]; then
-        timeout "$RUN_SECS" "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute > "$D/log.txt" 2>&1 || rc=$?
+        timeout "$RUN_SECS" "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute "${console_args[@]}" > "$D/log.txt" 2>&1 || rc=$?
     else
-        "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute > "$D/log.txt" 2>&1 || rc=$?
+        "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute "${console_args[@]}" > "$D/log.txt" 2>&1 || rc=$?
     fi
     # On a line of its own: a killed run leaves the last log line cut.
     printf '\nEXIT %s\n' "$rc" >> "$D/log.txt"
