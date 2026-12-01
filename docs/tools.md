@@ -423,7 +423,7 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   `greenfield/tools/gpuprof/`.
 - **Cost:** no extra run; the profiled frame waits for the GPU (one hitch); ~15k log lines per profiled frame.
 - **Limits:** the marks serialise the frame: sums are upper bounds (prison 48.7 ms marked vs 45.5 ms unmarked busy),
-  good for ranking; the clamp prologue and texture refresh copies are outside the op spans; classes are name regexes
+  good for ranking; the clamp prologue is still outside the op spans (its command buffer is long-lived, so start/end marks produced bogus multi-second spans); texture-refresh copies are marked; classes are name regexes
   (attr.py `label`).
 
 ### Translation cost ranking (vk-xlcost + rank.py)
