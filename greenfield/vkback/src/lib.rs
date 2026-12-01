@@ -573,7 +573,7 @@ pub struct VulkanBackend {
     mk_pool: vk::QueryPool,
     marks: Vec<(u32, &'static str, u64)>,
     cb_gen: u64,
-    /// Precise sync (default when batched; VKB_SYNC=global restores a barrier after every writing op).
+    /// Precise sync (when batched; `VKB_SYNC_OPS` turns it off with batching).
     precise: bool,
     /// Live (`use_direct_descriptors`): descriptors and strides are written by the CPU straight
     /// into host-visible (BAR) buffers when the op that needs them is recorded, as the D3D12 path
@@ -846,7 +846,7 @@ impl VulkanBackend {
                 lost: false,
                 submits: 0,
                 qpool: vk::QueryPool::null(),
-                qstats: true,
+                qstats: false,
                 snap: None,
                 written: Default::default(),
                 texback: Default::default(),
@@ -949,10 +949,9 @@ impl VulkanBackend {
             be.ts_pool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(TS_CAP), None).map_err(|e| format!("timestamp pool: {e}"))?;
             let tp = be.ts_pool;
             be.d.one_shot(|cb| be.d.dev.cmd_reset_query_pool(cb, tp, 0, TS_CAP))?;
-            if be.qstats {
-                let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | if be.d.mesh_queries { vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT } else { vk::QueryPipelineStatisticFlags::empty() };
-                be.qpool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(1).pipeline_statistics(flags), None).map_err(|e| format!("query pool: {e}"))?;
-            }
+            // The pipeline-statistics pool for live debugging (`debug_ops`), made at every start.
+            let flags = vk::QueryPipelineStatisticFlags::CLIPPING_INVOCATIONS | vk::QueryPipelineStatisticFlags::FRAGMENT_SHADER_INVOCATIONS | if be.d.mesh_queries { vk::QueryPipelineStatisticFlags::TASK_SHADER_INVOCATIONS_EXT | vk::QueryPipelineStatisticFlags::MESH_SHADER_INVOCATIONS_EXT } else { vk::QueryPipelineStatisticFlags::empty() };
+            be.qpool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::PIPELINE_STATISTICS).query_count(1).pipeline_statistics(flags), None).map_err(|e| format!("query pool: {e}"))?;
             be.pcache_path = if crate::envc!("VKB_NO_PIPELINE_CACHE").ok().map(std::ffi::OsStr::new).is_some() { None } else { pipejob::cache_path(&be.d.instance.get_physical_device_properties(be.d.phys)) };
             be.pcache_off = pipejob::cache_skip_reason(std::env::var("MESA_VK_TRACE").ok().as_deref(), std::env::var("ENABLE_VULKAN_RENDERDOC_CAPTURE").ok().as_deref());
             let (cache, how) = pipejob::load_cache(&be.d.dev, be.pcache_path.as_ref(), be.pcache_off);
@@ -1783,8 +1782,7 @@ impl VulkanBackend {
         v.iter().filter(|(_, (t, _))| *t > 0.0).take(24).chain(v.iter().filter(|(_, (t, _))| *t == 0.0)).map(|(k, (t, n))| format!("{k} {:.0} ms/{n}", t * 1e3)).collect::<Vec<_>>().join("; ")
     }
 
-    /// Live debugging: every op submitted and waited for alone, with pipeline statistics per draw
-    /// (needs VKB_STATS at start for the query pool).
+    /// Live debugging: every op submitted and waited for alone, with pipeline statistics per draw.
     pub fn debug_ops(&mut self, on: bool) {
         self.batch = !on;
         self.qstats = on && self.qpool != vk::QueryPool::null();
@@ -3460,12 +3458,11 @@ impl Backend for VulkanBackend {
         // D3D12 states: these bits are write states; any other non-zero state only reads.
         const WRITES: u32 = 0x4 | 0x8 | 0x10 | 0x100 | 0x400 | 0x1000;
         let read_only = |s: u32| s != 0 && s & WRITES == 0;
-        let skip_rr = true;
         let needed = b.iter().any(|x| match *x {
             // A split barrier's BEGIN_ONLY half needs no synchronisation; its END_ONLY half does.
-            B::Transition { flags, .. } if flags & 1 != 0 && skip_rr => false,
+            B::Transition { flags, .. } if flags & 1 != 0 => false,
             // Read state to read state: no memory hazard and no write to order against.
-            B::Transition { before, after, .. } if skip_rr && read_only(before) && read_only(after) => false,
+            B::Transition { before, after, .. } if read_only(before) && read_only(after) => false,
             _ => true,
         });
         self.sync_stats.title_barriers += 1;
