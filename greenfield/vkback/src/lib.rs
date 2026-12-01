@@ -2734,6 +2734,17 @@ impl VulkanBackend {
         let lim = &self.d.limits;
         let mut ext = if merged { self.pass_open.as_ref().unwrap().2 } else { vk::Extent2D { width: lim.max_framebuffer_width, height: lim.max_framebuffer_height } };
         if !merged {
+            // The render area must fit every attachment (VUID-VkRenderingInfo-pNext-06079/-06080).
+            // The title can bind a half-resolution target beside a full-resolution one; the console
+            // clips to the smaller target, so take the smallest extent of all attachments instead of
+            // letting the last one overwrite the earlier ones. Counted when it clips.
+            let mut have_ext = false;
+            let mut clipped: Option<String> = None;
+            let clip = |ext: vk::Extent2D, e: vk::Extent2D| {
+                if e.width < ext.width || e.height < ext.height {
+                    Some(format!("attachment {}x{} with render area {}x{}", e.width, e.height, ext.width, ext.height))
+                } else { None }
+            };
             for t in &self.rec.targets { if !self.touched.contains(&t.resource) { self.touched.push(t.resource); } }
             if let Some(d) = self.rec.depth_target && !self.touched.contains(&d.resource) { self.touched.push(d.resource); }
             let nt = self.rec.targets.len();
@@ -2746,7 +2757,11 @@ impl VulkanBackend {
                 }
                 match self.attach_view(&t) {
                     Ok((v, e, l)) => {
-                        ext = e;
+                        if have_ext {
+                            clipped = clipped.or_else(|| clip(ext, e));
+                            ext.width = ext.width.min(e.width);
+                            ext.height = ext.height.min(e.height);
+                        } else { ext = e; have_ext = true; }
                         att_layers = att_layers.min(l);
                         colors[ncolors] = vk::RenderingAttachmentInfo::default().image_view(v).image_layout(vk::ImageLayout::GENERAL).load_op(vk::AttachmentLoadOp::LOAD).store_op(vk::AttachmentStoreOp::STORE);
                         ncolors += 1;
@@ -2757,7 +2772,11 @@ impl VulkanBackend {
             if let Some(t) = self.rec.depth_target {
                 match self.attach_view(&t) {
                     Ok((v, e, l)) => {
-                        ext = e;
+                        if have_ext {
+                            clipped = clipped.or_else(|| clip(ext, e));
+                            ext.width = ext.width.min(e.width);
+                            ext.height = ext.height.min(e.height);
+                        } else { ext = e; have_ext = true; }
                         att_layers = att_layers.min(l);
                         depth_att = Some(vk::RenderingAttachmentInfo::default().image_view(v).image_layout(vk::ImageLayout::GENERAL).load_op(vk::AttachmentLoadOp::LOAD).store_op(vk::AttachmentStoreOp::STORE));
                     }
@@ -2765,6 +2784,7 @@ impl VulkanBackend {
                 }
                 has_stencil = self.images.get(&t.resource).is_some_and(|i| fmt::has_stencil(i.fmt));
             }
+            if let Some(detail) = clipped { self.note("render area clipped to the smallest attachment", || detail); }
         }
         let (vp, sc) = viewport::rects(&self.rec.viewports, &self.rec.scissors, ext);
         let topo = pipestate::topology(self.rec.topology);
