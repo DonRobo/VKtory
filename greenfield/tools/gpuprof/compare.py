@@ -49,6 +49,7 @@ def summarize(run):
     if not frames:
         raise SystemExit(f'{run}: no profiled frames (touch <run>/shot.gpuprof during a run)')
     totals = []
+    marked = []
     by_cl = collections.defaultdict(float)
     by_fam = collections.defaultdict(float)
     by_pass = collections.defaultdict(float)
@@ -61,26 +62,37 @@ def summarize(run):
             by_fam[fam] += us
             by_pass[ps] += us
         totals.append(total)
+        # The op spans leave the sync class out; it is a real GPU cost (barriers
+        # and descriptor copies), so keep it beside the ops rather than dropping it.
+        sync = 0.0
+        for line in f.get('classes', []):
+            m = re.search(r'gpuprof class sync: .*: ([0-9.]+) ms,', line)
+            if m:
+                sync += float(m.group(1)) * 1000
+        marked.append(total + sync)
     n = len(frames)
-    return n, totals, {k: v / n for k, v in by_cl.items()}, \
+    return n, totals, marked, {k: v / n for k, v in by_cl.items()}, \
         {k: v / n for k, v in by_fam.items()}, {k: v / n for k, v in by_pass.items()}
 
 
 A = summarize(runs[0])
 if len(runs) == 1:
-    n, totals, cls, fam, passes = A
+    n, totals, marked, cls, fam, passes = A
     print(f'{runs[0]}: {n} profiled frames; op spans {min(totals)/1e3:.2f}-{max(totals)/1e3:.2f} ms, mean {sum(totals)/n/1e3:.2f} ms/frame')
+    print(f'  with barriers + descriptor copies: {sum(marked)/n/1e3:.2f} ms/frame')
     for title, src in [('class', cls), ('family', fam), ('pass', passes)]:
         print(f'\nmean ms/frame by {title}:')
         for k, v in sorted(src.items(), key=lambda x: -x[1])[:top]:
             print(f'  {v/1e3:7.2f}  {k}')
 else:
     B = summarize(runs[1])
-    print(f'A {runs[0]}: {A[0]} frames, {sum(A[1])/A[0]/1e3:.2f} ms/frame op spans')
-    print(f'B {runs[1]}: {B[0]} frames, {sum(B[1])/B[0]/1e3:.2f} ms/frame op spans')
+    print(f'A {runs[0]}: {A[0]} frames, {sum(A[1])/A[0]/1e3:.2f} ms/frame op spans ({sum(A[2])/A[0]/1e3:.2f} with sync)')
+    print(f'B {runs[1]}: {B[0]} frames, {sum(B[1])/B[0]/1e3:.2f} ms/frame op spans ({sum(B[2])/B[0]/1e3:.2f} with sync)')
     delta = sum(B[1]) / B[0] - sum(A[1]) / A[0]
     print(f'B-A total: {delta/1e3:+.2f} ms/frame ({100*delta/(sum(A[1])/A[0]):+.1f}%)')
-    for i, title in [(2, 'class'), (3, 'family'), (4, 'pass')]:
+    dsync = sum(B[2]) / B[0] - sum(A[2]) / A[0]
+    print(f'B-A with sync: {dsync/1e3:+.2f} ms/frame')
+    for i, title in [(3, 'class'), (4, 'family'), (5, 'pass')]:
         keys = set(A[i]) | set(B[i])
         rows = []
         for k in keys:
