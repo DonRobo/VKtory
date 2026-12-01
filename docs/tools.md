@@ -416,7 +416,7 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   `python3 greenfield/tools/gpuprof/attr.py <run> [k] --names names.tsv [--top N] [--class REGEX]`.
   For all profiled frames at once, or an A/B of two runs, use
   `python3 greenfield/tools/gpuprof/compare.py <runA> [runB] --names names.tsv [--top N]`: it reports
-  mean ms/frame and, with two runs, B-A deltas by class, shader family and pass. It also adds the
+  mean ms/frame and, with two runs, B-A deltas by class, shader family, pass and title list. It also adds the
   `sync` class (barriers + descriptor copies), which sits outside `attr.py`'s op spans. The shader
   classification lives in `classes.py`, shared by both tools.
 - **Where:** vkback `gpuprof.rs` (`gpuprof op/pipe/passdesc` lines in vk.log, greenfield/prison-perf 5998548cc),
