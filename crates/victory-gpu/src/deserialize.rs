@@ -1,4 +1,4 @@
-//! `VICTORY_DESERIALIZE_CENSUS=<dir>` (diagnostics builds): does every pipeline the title asks for
+//! `VICTORY_DESERIALIZE_CENSUS=<dir>` (Windows builds): does every pipeline the title asks for
 //! through device methods 0x1c8 `DeserializeGraphicsPipelineStateX` and 0x218
 //! `DeserializeComputePipelineStateX` (both refused, `device::refused_deserialize`) get made the
 //! normal way in the same run (0x50/0x58/0x1f0/stream), from containers of the same shaders?

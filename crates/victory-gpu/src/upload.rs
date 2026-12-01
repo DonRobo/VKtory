@@ -45,8 +45,8 @@ static NOT_ON_THE_CARD: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 /// (the structure builder's header-init records and per-dispatch tables: every runtime
 /// bottom-level structure stayed without a header, wave-scan 2026-11-28).
 fn onto_the_card(at: usize, len: usize) {
-    // vkback exists in diagnostics builds only (`crate::vklive`).
-    if !cfg!(feature = "diagnostics") {
+    // vkback runs on the Windows side's other half (`crate::vklive`); native builds have none.
+    if !cfg!(windows) {
         return;
     }
     let done = GPU_MEMORY.get().is_some_and(|commit| commit(at, len));

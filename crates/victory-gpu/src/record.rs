@@ -1,4 +1,4 @@
-//! The title's GPU calls as events for vkback live (diagnostics builds only; `crate::vklive`
+//! The title's GPU calls as events for vkback live (Windows builds; `crate::vklive`
 //! hands them to the unix side). The format is vicrec's (`greenfield/vicrec`, `VICREC02`): an
 //! event is its kind (u8), its sequence number (u64: one order across all threads), the length
 //! of its payload (u32) and the payload. Little-endian throughout. A call's payload is the entry

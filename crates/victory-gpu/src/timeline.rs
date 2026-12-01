@@ -18,7 +18,7 @@
 //! - the card: when each submission began and ended on it (timestamps).
 //!
 //! Without the variable nothing is wrapped and a span is one load of a
-//! flag; a build without `diagnostics` has nothing of it.
+//! flag; native builds have nothing of it.
 
 #[cfg(windows)]
 mod hooks;

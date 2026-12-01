@@ -132,7 +132,6 @@ pub(crate) extern "system" fn execute(this: This, count: u32, lists: *const This
     {
         // SAFETY: the title passes `count` lists.
         let lists = unsafe { std::slice::from_raw_parts(lists, count as usize) };
-        #[cfg(feature = "diagnostics")]
         crate::list::uploads_run_by(this, lists);
     }
     let _ = this;

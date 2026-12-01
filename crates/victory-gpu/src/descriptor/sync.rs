@@ -364,7 +364,7 @@ static SYNC_SPLIT: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomi
 /// With the frame line: what [`sync_heaps`] did per frame over `frames`.
 /// Nothing while no heap page changed.
 pub(crate) fn sync_line(frames: f64) {
-    #[cfg(feature = "diagnostics")]
+    #[cfg(windows)]
     sent::line(frames);
     crate::port_descriptors::line(frames);
     let [pages, looked, mirrored, micros, tabled, later, waited] = [0, 1, 2, 3, 4, 5, 6].map(|i| SYNCED[i].swap(0, std::sync::atomic::Ordering::Relaxed));

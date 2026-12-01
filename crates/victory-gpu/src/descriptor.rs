@@ -125,11 +125,11 @@ fn mirror(handle: u64) {
     // Renderer port #2: its record is looked at again with the title's own.
     crate::port_descriptors::mark(handle);
     // To vkback now.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(windows)]
     if let Some(sent) = &heap.sent {
         sent.send(index, handle);
     }
-    #[cfg(not(feature = "diagnostics"))]
+    #[cfg(not(windows))]
     let _ = index;
 }
 
