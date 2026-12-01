@@ -177,10 +177,11 @@ VICTORY_WRITE_SITES                      gpu
 # --- crates/victory-hle (walked since the policy test's ROOTS includes it)
 # Listed so the walk sees them; most definitions give a reason but not yet an owner and a removal
 # condition (rule 2): each gets those or is removed (docs/TASKS.md, "victory-hle's switches in the toggle
-# inventory"; the `ab` ones first). The DSP switches are read through helpers the scanner cannot see;
-# their list lives in dsp.rs and victory-shader's build.rs.
+# inventory"; the `ab` ones first).
 VICTORY_AUDIO_CAPTURE     debug    audio recorder child process (audio/capture.rs)
 VICTORY_AUDIO_CAPTURE_OF  path     folder for the audio capture
+VICTORY_DSP_CONVOLVE      ab       computed DSP convolutions (0 = off; dsp.rs)
+VICTORY_DSP_GAIN          tune     scale of the computed convolutions (dsp.rs)
 VICTORY_DSTORAGE_HALF     debug    half the DirectStorage reads (probe)
 VICTORY_DSTORAGE_IO       tune     DirectStorage I/O count
 VICTORY_DSTORAGE_LOG      path     DirectStorage request log folder
