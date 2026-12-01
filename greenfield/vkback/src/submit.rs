@@ -62,10 +62,7 @@ impl VulkanBackend {
             let fcb = if taped { self.vk.store.open() } else { cb };
             // One barrier per phase for all the job's fills: detile dispatches, then copies.
             let q = self.fill_clock_start(fcb);
-            // Texture refresh was outside the gpuprof op spans: mark its two phases.
-            self.mark(fcb, "other (texture refresh start)");
-            self.record_fill_phases(fcb, &fills);
-            self.mark(fcb, "op: texture refresh");
+            self.record_fill_phases_marked(fcb, &fills);
             if let Some(q) = q {
                 self.fill_clock_end(fcb, q, fills.len() as u32);
             }
