@@ -1213,7 +1213,6 @@ impl VulkanBackend {
     /// `d` under label `k`; `end` (profile clock, `tick::Tick::ns`) when it is one span of this thread
     /// that just ended; its own time is `lat::own_time`.
     fn pf_span(&self, k: &'static str, d: std::time::Duration, end: Option<u64>, n: u64) {
-        crate::selfread::attribute(k);
         let own = end.map_or(std::time::Duration::ZERO, |end| crate::lat::own_time(&mut self.prof_open.borrow_mut(), end, d));
         let mut p = self.prof.borrow_mut();
         // Few labels (about 80): a linear scan by address beats hashing the text; a hit moves one
