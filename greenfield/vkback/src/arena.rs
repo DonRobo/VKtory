@@ -4,13 +4,10 @@
 use ash::vk;
 use std::collections::BTreeMap;
 
-/// Size of one block; images larger than a quarter of it get memory of their own. 256 MiB;
-/// `VKB_ARENA_BLOCK_MB` sets it (stress toggle, owner devlost-3: small blocks make many fresh
-/// allocations mid-world, the moment the 2026-11-27 device losses followed (devlost-3.md); removed
-/// once six stressed runs of the fresh-block rule ran clean and it merged).
+/// Size of one block; images larger than a quarter of it get memory of their own. 256 MiB.
+/// The stress toggle for smaller blocks (devlost-3) is gone after the fresh-block rule ran clean.
 pub fn block() -> u64 {
-    static B: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *B.get_or_init(|| crate::envc!("VKB_ARENA_BLOCK_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&m| m >= 4).unwrap_or(256) << 20)
+    256 << 20
 }
 
 struct Block {

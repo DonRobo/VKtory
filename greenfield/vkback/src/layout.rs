@@ -29,21 +29,16 @@ pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
     [typed, typed, typed, typed, twin, twin, typed]
 }
 
-/// The heap's view slots: `VKB_HEAP_SLOTS`, else the title's 1,245,184. The run, vk-replay and
-/// vk-xlcost all read it here, so a tool's layout is the run's.
+/// The heap's view slots: the title's 1,245,184. The run, vk-replay and vk-xlcost all read it here.
 pub fn heap_slots() -> Result<u32, String> {
-    match std::env::var("VKB_HEAP_SLOTS") {
-        Err(std::env::VarError::NotPresent) => Ok(1_245_184),
-        Ok(v) => v.parse().map_err(|_| format!("VKB_HEAP_SLOTS={v:?} is not a number")),
-        Err(e) => Err(format!("VKB_HEAP_SLOTS: {e}")),
-    }
+    Ok(1_245_184)
 }
 
 /// Makes the layout for a heap of `heap_slots` view slots.
 pub fn make(d: &Dev, heap_slots: u32) -> Result<Layout, String> {
     if heap_slots == 0 || heap_slots > crate::RAW_TWIN {
         return Err(format!(
-            "VKB_HEAP_SLOTS {heap_slots} out of range 1..={} (deliberately unhandled: 0 is an empty layout, above RAW_TWIN \
+            "{heap_slots} out of range 1..={} (deliberately unhandled: 0 is an empty layout, above RAW_TWIN \
              the typed slots of bindings 4/5 overlap the raw twins)",
             crate::RAW_TWIN
         ));
