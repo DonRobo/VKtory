@@ -18,17 +18,66 @@
 
 use ash::vk;
 use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
 
-static LOG: OnceLock<Option<Mutex<(std::fs::File, Vec<u8>)>>> = OnceLock::new();
+/// The buffer is filled under a short lock on the caller's thread; the file is written by one
+/// dedicated thread. A slow disk therefore costs log lines, never a frame (rule 31).
+struct Log {
+    buffer: Mutex<Vec<u8>>,
+    writer: Mutex<Sender<Vec<u8>>>,
+    dropped: AtomicU64,
+}
 
-fn log() -> Option<&'static Mutex<(std::fs::File, Vec<u8>)>> {
+impl Log {
+    /// Hands a full buffer to the writer without waiting on IO. Overflow is counted, not waited on.
+    fn send(&self, buf: Vec<u8>) {
+        let tx = crate::lockwait::lock(&self.writer).unwrap_or_else(|p| p.into_inner());
+        if tx.send(buf).is_err() {
+            self.dropped.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// One line; the caller keeps no file lock. Flushes a full buffer to the writer.
+    fn line(&self, text: std::fmt::Arguments) {
+        let mut g = crate::lockwait::lock(&self.buffer).unwrap_or_else(|p| p.into_inner());
+        let _ = writeln!(g, "{} {text}", now_ns());
+        if g.len() >= 64 << 10 {
+            self.send(std::mem::take(&mut *g));
+        }
+    }
+
+    /// Sends what has been buffered (called at each bind flush so lines survive a device loss).
+    fn flush(&self) {
+        let mut g = crate::lockwait::lock(&self.buffer).unwrap_or_else(|p| p.into_inner());
+        if !g.is_empty() {
+            self.send(std::mem::take(&mut *g));
+        }
+    }
+}
+
+static LOG: OnceLock<Option<Log>> = OnceLock::new();
+
+fn log() -> Option<&'static Log> {
     LOG.get_or_init(|| {
         let p = std::env::var_os("UMEM_BINDLOG")?;
-        let f = std::fs::OpenOptions::new().create(true).append(true).open(p).ok()?;
-        Some(Mutex::new((f, Vec::new())))
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p).ok()?;
+        let (tx, rx) = channel::<Vec<u8>>();
+        std::thread::Builder::new().name("umem-bindlog".into()).spawn(move || {
+            for buf in rx {
+                let _ = f.write_all(&buf);
+            }
+            let _ = f.flush();
+        }).ok()?;
+        Some(Log { buffer: Mutex::new(Vec::new()), writer: Mutex::new(tx), dropped: AtomicU64::new(0) })
     })
     .as_ref()
+}
+
+/// Buffers handed to the writer that it could not take (the writer has exited).
+pub fn dropped() -> u64 {
+    log().map_or(0, |l| l.dropped.load(Relaxed))
 }
 
 fn now_ns() -> u64 {
@@ -42,14 +91,8 @@ pub fn on() -> bool { log().is_some() }
 
 /// One line (`ns <text>`); written out once 64 KiB are buffered, besides at each flush.
 pub fn line(text: std::fmt::Arguments) {
-    if let Some(m) = log() {
-        let mut g = crate::lockwait::lock(m).unwrap_or_else(|p| p.into_inner());
-        let _ = writeln!(g.1, "{} {text}", now_ns());
-        if g.1.len() >= 64 << 10 {
-            let (f, b) = &mut *g;
-            let _ = f.write_all(b);
-            b.clear();
-        }
+    if let Some(l) = log() {
+        l.line(text);
     }
 }
 
@@ -122,31 +165,56 @@ pub(crate) unsafe fn detach(instance: &ash::Instance) {
 }
 
 pub(crate) fn bind(start: u64, len: u64, bound: bool) {
-    if let Some(m) = log() {
-        let mut g = crate::lockwait::lock(m).unwrap_or_else(|p| p.into_inner());
-        let _ = writeln!(g.1, "{} {} {start:#x} {len:#x}", now_ns(), if bound { "bind" } else { "unbind" });
+    if let Some(l) = log() {
+        l.line(format_args!("{} {start:#x} {len:#x}", if bound { "bind" } else { "unbind" }));
     }
 }
 
 /// A queued bind or unbind of exactly `[start, start + len)` was replaced by the next one
 /// (`binds::coalesce`): it never reaches the GPU.
 pub(crate) fn coalesced(start: u64, len: u64) {
-    if let Some(m) = log() {
-        let mut g = crate::lockwait::lock(m).unwrap_or_else(|p| p.into_inner());
-        let _ = writeln!(g.1, "{} coalesced {start:#x} {len:#x}", now_ns());
-    }
+    line(format_args!("coalesced {start:#x} {len:#x}"));
 }
 
 /// `number`: the flush's value on umem's bind timeline; `after`: the reader timeline value it waits
 /// for (0: none), so a fault can be placed against the work the unbind waited on (`binds`);
 /// `queued`/`sent`: the binds queued and the SparseMemoryBinds sent after merging (`binds::merge`).
 pub(crate) fn flushed(buffers: usize, number: u64, after: u64, queued: usize, sent: usize) {
-    if let Some(m) = log() {
-        let mut g = crate::lockwait::lock(m).unwrap_or_else(|p| p.into_inner());
-        let _ = writeln!(g.1, "{} flushed {buffers} n={number} after={after} binds={queued}->{sent}", now_ns());
-        let (f, b) = &mut *g;
-        let _t = crate::span!("bind flush: bind log write");
-        let _ = f.write_all(b);
-        b.clear();
+    if let Some(l) = log() {
+        l.line(format_args!("flushed {buffers} n={number} after={after} binds={queued}->{sent}"));
+        l.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn test_log() -> (Log, std::sync::mpsc::Receiver<Vec<u8>>) {
+        let (tx, rx) = channel();
+        (Log { buffer: Mutex::new(Vec::new()), writer: Mutex::new(tx), dropped: AtomicU64::new(0) }, rx)
+    }
+
+    #[test]
+    fn a_slow_writer_does_not_hold_up_a_line() {
+        let (l, rx) = test_log();
+        let w = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = rx.recv();
+        });
+        let t = Instant::now();
+        l.line(format_args!("bind 0x1000 0x100"));
+        l.flush();
+        assert!(t.elapsed() < Duration::from_millis(100), "line blocked on the writer for {:?}", t.elapsed());
+        w.join().unwrap();
+    }
+
+    #[test]
+    fn a_gone_writer_counts_the_drop() {
+        let (l, rx) = test_log();
+        drop(rx);
+        l.send(vec![1, 2, 3]);
+        assert_eq!(l.dropped.load(Relaxed), 1);
     }
 }

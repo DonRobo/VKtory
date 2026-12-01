@@ -505,25 +505,8 @@ to translate or compile new shaders are exempt and reported separately.
   "renderer blocked on one at a present"). Unmet value waits passed at presents: 0 in every run checked (stats line
   "waits passed unmet at a present"); fence waits passed unmet were not counted. Fork hint: trustno1 5bcfa84c6 ("keep
   another queue's wait across one present").
-  **Measured (presentwait, boat 300 s):** the renderer was blocked 9.3-10.5 s per run on remaps at presents, 0 ms of
-  it on a queue the present depended on (all presents on 0x75a700, all remaps on the streaming queue 0x1506c9b0);
-  unmet waits run at presents 0 fence / 0 value.
-  **Tried, parked (2026-12-01):** branch `greenfield/presentwait`: da0fddc3c (a present runs only its own queue's
-  held work and what that depends on, `live/held.rs` `present_needs`), d7e770388 (remaps waited for only when the
-  frame depends on the queue), 95be44084 (1 s safety net counted only while the renderer has caught up). Blocked at
-  presents went to 0, but fps barely moved (long frames 712 -> 581, fps +0.2; the long frames are renderer CPU in
-  streaming), and the house validation run (95be44084) logged a new loud kind, **"root view over memory that is not
-  committed"** (70 hits at present 970, right after a remap held the streaming queue for 379 ms under the validation
-  layer; no other run in 4 days has it). *Inferred:* the flush was also a brake on the title: main's present block
-  kept the title within about one present of the held work; without it the title runs ahead and frees memory that
-  held streaming work still names (on the console a remap is a page-table update, so that work is long done).
-  Ways on: (a) faster remaps (TASKS "Remaps during streaming: GPU binds", "Remap release behind the submission
-  thread"), so held spans are short; (b) **the structural route:** title frees and decommits (and object destroys)
-  held back in stream order until the held work submitted before them has run; (c) a bound of one present
-  (heuristic, trustno1-style). The hold change waits on (a) or (b). Learnings for it: branch
-  `greenfield/learnings-presentwait` (present-holds.md, parity row), applied when it merges.
-- **Start:** `greenfield/vkback/src/live.rs` (`release`, `remap_front`), `maporder.rs`; the branch above;
-  `<scratch>/presentwait/` (runs, `tools/longframes-held.py`).
+- **Start:** `greenfield/vkback/src/live.rs` (`release`, `remap_front`), `maporder.rs`; agent presentwait
+  (`<scratch>/presentwait/`).
 
 ### Descriptors read at record time
 - **Goal:** answer whether snapshotting descriptor words when a list is recorded differs from the console, whose
