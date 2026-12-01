@@ -24,14 +24,19 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Test hook: make `hard_link` appear to fail, so the copy fallback runs on any filesystem
-/// (NTFS's 1024-link limit is only one way to reach that failure).
+/// Test hook: make `hard_link` fail on this thread, so the copy fallback runs on any filesystem
+/// (NTFS's 1024-link limit is only one way to reach that failure). Per thread: tests run in parallel.
 #[cfg(test)]
-static FAIL_LINK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-#[cfg(test)]
-fn link_fails() -> bool { FAIL_LINK.load(std::sync::atomic::Ordering::Relaxed) }
-#[cfg(not(test))]
-fn link_fails() -> bool { false }
+thread_local!(static FAIL_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// `std::fs::hard_link`, except where a test made it fail (`FAIL_LINK`).
+fn hard_link(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FAIL_LINK.with(|f| f.get()) {
+        return Err(std::io::Error::other("hard link failure injected by a test"));
+    }
+    std::fs::hard_link(from, to)
+}
 
 use super::xasync::{self, AsyncBlock, E_INVALIDARG};
 use super::xgameruntime::{
@@ -303,11 +308,7 @@ fn commit(
             Source::Data(data) => write(path, data)?,
             // Files are never changed in place, so sharing one is safe.
             Source::Kept(from) => {
-                if link_fails() {
-                    write(path, &std::fs::read(from)?)?;
-                } else {
-                    std::fs::hard_link(from, &path).or_else(|_| write(path, &std::fs::read(from)?))?;
-                }
+                hard_link(from, &path).or_else(|_| write(path, &std::fs::read(from)?))?
             }
         }
         step();
@@ -1226,9 +1227,9 @@ mod tests {
         assert_eq!(update(root, "one", &[("a", Some("old a")), ("b", Some("old b"))]), S_OK);
         let old_b = container_dir(root, "Slot").join("v1").join("1");
 
-        super::FAIL_LINK.store(true, Ordering::Relaxed);
+        super::FAIL_LINK.with(|f| f.set(true));
         assert_eq!(update(root, "two", &[("a", Some("new a"))]), S_OK);
-        super::FAIL_LINK.store(false, Ordering::Relaxed);
+        super::FAIL_LINK.with(|f| f.set(false));
 
         let want = ("two".into(), vec![("a".into(), "new a".into()), ("b".into(), "old b".into())]);
         assert_eq!(state(root), Some(want));
