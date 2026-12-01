@@ -707,10 +707,18 @@ impl Presenter {
             // The previous blit (and the frame before it on this queue) is done long since, as a
             // rule; its semaphores and command buffer are free again after this.
             if self.in_flight {
-                // Not done yet (it runs behind the frames before it on the queue): this frame is
-                // not shown rather than waited for. Waiting here held the renderer for up to 1.8 s
-                // behind a slow GPU frame (greenfield/main-cpu g26, latency trace).
-                if !d.dev.get_fence_status(self.fence).unwrap_or(true) {
+                // The previous blit (and the frame before it on this queue) is done long since, as a
+                // rule; its semaphores and command buffer are free again after this. Not done yet (it
+                // runs behind the frames before it on the queue): this frame is not shown rather than
+                // waited for. Waiting here held the renderer for up to 1.8 s behind a slow GPU frame
+                // (greenfield/main-cpu g26, latency trace).
+                //
+                // The fence is submitted on the submission thread (`Queued::run`, under
+                // `dev::queue_lock`); checking and resetting it here without the same lock races with
+                // that submit (`UNASSIGNED-Threading-MultipleThreads-Read`).
+                let _q = crate::dev::queue_lock();
+                let done = d.dev.get_fence_status(self.fence).unwrap_or(true);
+                if !done {
                     self.skipped += 1;
                     return Ok(());
                 }
