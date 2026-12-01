@@ -41,7 +41,8 @@ enum Layout { SparseContiguous, Sparse64K, Sparse4K }
 
 struct Pipe { pipeline: vk::Pipeline, layout: vk::PipelineLayout }
 
-unsafe fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe {
+// SAFETY: the device is live and the shader name is one of the harness pipelines
+unsafe fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe { unsafe {
     let dir = std::env::temp_dir().join(format!("umem-spd-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (c, o) = (dir.join(format!("{name}.comp")), dir.join(format!("{name}.spv")));
@@ -56,7 +57,7 @@ unsafe fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe {
     let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
     let pipeline = d.create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(layout)], None).unwrap()[0];
     Pipe { pipeline, layout }
-}
+}}
 
 fn run(h: &Harness, p: &Pipe, base: u64, out: u64, words: u32, steps: u32, groups: u32) -> f64 {
     let mut best = f64::MAX;

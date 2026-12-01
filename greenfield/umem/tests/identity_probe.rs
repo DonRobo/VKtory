@@ -7,7 +7,8 @@ use umem::*;
 struct Got { mem: vk::DeviceMemory, buf: vk::Buffer, da: u64, fd: i32 }
 
 /// Allocate exportable (or imported from fd) memory with a requested opaque address.
-unsafe fn alloc_at(h: &Harness, kind: Kind, size: u64, want: u64, import_fd: Option<i32>) -> std::result::Result<Got, String> {
+// SAFETY: the harness owns the device and reserved the requested address range
+unsafe fn alloc_at(h: &Harness, kind: Kind, size: u64, want: u64, import_fd: Option<i32>) -> std::result::Result<Got, String> { unsafe {
     let d = h.mem.device();
     let ty = h.mem.memory_type(kind).unwrap();
     let mut flags = vk::MemoryAllocateFlagsInfo::default()
@@ -32,12 +33,13 @@ unsafe fn alloc_at(h: &Harness, kind: Kind, size: u64, want: u64, import_fd: Opt
         fdx.get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(mem).handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)).unwrap()
     } else { -1 };
     Ok(Got { mem, buf, da, fd })
-}
-unsafe fn free(h: &Harness, g: &Got) {
+}}
+// SAFETY: `g` came from `alloc_at` on this harness and is not in flight
+unsafe fn free(h: &Harness, g: &Got) { unsafe {
     h.mem.device().destroy_buffer(g.buf, None);
     h.mem.device().free_memory(g.mem, None);
     if g.fd >= 0 { libc::close(g.fd); }
-}
+}}
 
 const BIAS: u64 = 0xffff_a000_0000_0000;
 #[test]

@@ -7,7 +7,8 @@ use umem::*;
 
 const BIAS: u64 = 0xffff_a000_0000_0000;
 
-unsafe fn sparse_buffer(h: &Harness, size: u64, want: u64) -> std::result::Result<(vk::Buffer, u64), String> {
+// SAFETY: the harness owns the device and respects its sparse limits
+unsafe fn sparse_buffer(h: &Harness, size: u64, want: u64) -> std::result::Result<(vk::Buffer, u64), String> { unsafe {
     let d = h.mem.device();
     let mut bcap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
     let mut ci = vk::BufferCreateInfo::default().size(size)
@@ -17,9 +18,10 @@ unsafe fn sparse_buffer(h: &Harness, size: u64, want: u64) -> std::result::Resul
     let b = d.create_buffer(&ci, None).map_err(|e| format!("create sparse buffer ({} MiB): {e:?}", size >> 20))?;
     let da = d.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(b));
     Ok((b, da))
-}
+}}
 
-unsafe fn bind(h: &Harness, buf: vk::Buffer, at: u64, mem: vk::DeviceMemory, moff: u64, len: u64) -> std::result::Result<(), String> {
+// SAFETY: the buffer and memory were made by this harness and offsets are device-aligned
+unsafe fn bind(h: &Harness, buf: vk::Buffer, at: u64, mem: vk::DeviceMemory, moff: u64, len: u64) -> std::result::Result<(), String> { unsafe {
     let d = h.mem.device();
     let binds = [vk::SparseMemoryBind { resource_offset: at, size: len, memory: mem, memory_offset: moff, flags: vk::SparseMemoryBindFlags::empty() }];
     let bi = [vk::SparseBufferMemoryBindInfo::default().buffer(buf).binds(&binds)];
@@ -29,7 +31,7 @@ unsafe fn bind(h: &Harness, buf: vk::Buffer, at: u64, mem: vk::DeviceMemory, mof
     if r.is_ok() { d.wait_for_fences(&[fence], true, u64::MAX).unwrap(); }
     d.destroy_fence(fence, None);
     r
-}
+}}
 
 #[test]
 fn sparse_window_aliases_title_pages() {

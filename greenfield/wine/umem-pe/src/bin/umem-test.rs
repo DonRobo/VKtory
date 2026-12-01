@@ -49,8 +49,8 @@ fn alloc(len: usize) -> usize {
     p as usize
 }
 fn free(a: usize) { unsafe { VirtualFree(a as *mut c_void, 0, 0x8000) }; }
-unsafe fn rd(a: usize) -> u32 { std::ptr::read_volatile(a as *const u32) }
-unsafe fn wr(a: usize, v: u32) { std::ptr::write_volatile(a as *mut u32, v) }
+unsafe fn rd(a: usize) -> u32 { unsafe { std::ptr::read_volatile(a as *const u32) }}
+unsafe fn wr(a: usize, v: u32) { unsafe { std::ptr::write_volatile(a as *mut u32, v) }}
 fn last_error() -> String {
     let mut buf = [0u8; 256];
     call(OP_LAST_ERROR, &[buf.as_mut_ptr() as u64, 256]);
