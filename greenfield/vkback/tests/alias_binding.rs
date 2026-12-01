@@ -1,12 +1,14 @@
 //! Proof for issue #57: two differently typed variables on ONE mutable binding, under validation.
 //!
-//! `data/alias-binding.spv` is a tiny compute shader compiled from GLSL with a sampled image at
+//! `alias_binding_spv.rs` holds a tiny compute shader compiled from GLSL with a sampled image at
 //! binding 0 and a storage buffer at binding 1, with the latter's Binding decoration changed to 0
 //! (synthetic test data, no game content). `spirv-val` accepts it. This test makes a pipeline with a
 //! `VK_DESCRIPTOR_TYPE_MUTABLE_VALVE` binding whose type list contains both types; with the
 //! validation layer enabled, a rejected alias shows up in its log (VK_KHRONOS_VALIDATION_LOG_FILENAME).
 //!
 //! Result on the reference card: pipeline created, no validation error about the shared binding.
+mod alias_binding_spv;
+use alias_binding_spv::ALIAS_BINDING_SPV;
 use ash::vk;
 
 #[test]
@@ -42,8 +44,7 @@ fn two_types_on_one_mutable_binding() {
             .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
             .bindings(&binds).push_next(&mut mdc), None).expect("mutable layout");
         let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[l]), None).expect("pipeline layout");
-        let bytes = include_bytes!("data/alias-binding.spv");
-        let code: Vec<u32> = bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        let code: Vec<u32> = ALIAS_BINDING_SPV.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
         let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None).expect("module");
         let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
         let cis = [vk::ComputePipelineCreateInfo::default().stage(stage).layout(pl)];
