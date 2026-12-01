@@ -6,10 +6,16 @@
 //!
 //! Result on the reference card (RX 9070 XT, RADV 26.3): 3,342,336 descriptors (~102 MB layout),
 //! binding offset 0, 32-byte stride. The per-stage total then fits the 8,388,606 limit.
+//!
+//! The decided shape is two mutable family bindings (image family, buffer family; issue #57); this probe
+//! records the one-binding layout and the aliasing fact the decision rests on.
 use ash::vk;
 
 #[test]
 fn one_mutable_binding_layout() {
+    // SAFETY: plain Vulkan calls on handles this test creates and destroys in order (instance, device,
+    // layouts); every create-info and its pNext chain lives on the stack until the call that
+    // reads it returns, and nothing is recorded or submitted.
     unsafe {
         let entry = match ash::Entry::load() {
             Ok(e) => e,
@@ -37,7 +43,7 @@ fn one_mutable_binding_layout() {
         };
         let dbx = ash::ext::descriptor_buffer::Device::new(&instance, &d);
 
-        // The seven typed bindings the shader interface uses today, as the mutable type list.
+        // The descriptor types of the typed bindings the shader interface uses today, as the mutable type list.
         let types = [
             vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::STORAGE_IMAGE,
             vk::DescriptorType::UNIFORM_TEXEL_BUFFER, vk::DescriptorType::STORAGE_TEXEL_BUFFER,

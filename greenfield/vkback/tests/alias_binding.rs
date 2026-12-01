@@ -7,12 +7,19 @@
 //! validation layer enabled, a rejected alias shows up in its log (VK_KHRONOS_VALIDATION_LOG_FILENAME).
 //!
 //! Result on the reference card: pipeline created, no validation error about the shared binding.
+//!
+//! The decided shape is two mutable family bindings (image family, buffer family; issue #57); this probe
+//! records the one-binding layout and the aliasing fact the decision rests on.
 mod alias_binding_spv;
 use alias_binding_spv::ALIAS_BINDING_SPV;
 use ash::vk;
 
 #[test]
 fn two_types_on_one_mutable_binding() {
+    // SAFETY: plain Vulkan calls on handles this test creates and destroys in order (instance, device,
+    // layouts, shader module, one compute pipeline); every create-info and its pNext chain lives on the
+    // stack until the call that reads it returns, the SPIR-V is spirv-val clean, and nothing is recorded
+    // or submitted.
     unsafe {
         let entry = match ash::Entry::load() { Ok(e) => e, Err(e) => { eprintln!("no loader: {e}"); return; } };
         let app = vk::ApplicationInfo::default().api_version(vk::make_api_version(0, 1, 3, 0));
