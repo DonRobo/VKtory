@@ -48,7 +48,7 @@ pub(crate) extern "system" fn create(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     let _creation = crate::record::creation!(crate::record::Entry::CreateQueue, _this, out, crate::record::Bytes::of(desc, 1), crate::record::Bytes::of(iid, 1));
     // SAFETY: the title passes a description (null is tolerated).
     let Some(&desc) = (unsafe { desc.as_ref() }) else {
@@ -86,7 +86,7 @@ pub(crate) extern "system" fn create_x(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     let _creation = crate::record::creation!(crate::record::Entry::CreateQueueX, this, out, crate::record::Bytes::of(desc, 1), crate::record::Bytes::of(iid, 1));
     // SAFETY: the title passes a description (null is tolerated).
     let Some(&x) = (unsafe { desc.as_ref() }) else {
@@ -118,11 +118,11 @@ extern "system" fn release(this: This) -> u32 {
 pub(crate) extern "system" fn execute(this: This, count: u32, lists: *const This) {
     // The heaps brought up to date first, so the slots this reads go to vkback with the Execute
     // (`record::slot`).
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     if !lists.is_null() {
         crate::descriptor::sync_heaps();
     }
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::record::call!(crate::record::Entry::Execute, this, count, crate::record::Bytes::of(lists, count as usize));
     if lists.is_null() {
         return;
@@ -171,14 +171,14 @@ extern "system" fn marker(_: This) {
     }
 }
 pub(crate) extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::record::call!(crate::record::Entry::Signal, this, fence, value);
     if fence.is_null() {
         return E_INVALIDARG;
     }
     // vkback reaches the fence when its GPU has run what came before (`crate::vklive`'s watcher
     // sets it).
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     {
         if crate::vklive::fence_log() {
             tracing::info!(queue = format_args!("{this:?}"), fence = format_args!("{fence:?}"), value, now = crate::fence::completed(fence), "fence log: queue signal");
@@ -192,7 +192,7 @@ pub(crate) extern "system" fn signal(this: This, fence: This, value: u64) -> HRE
 /// From here on the queue runs nothing it is given until `fence` reaches
 /// `value`: how the console orders work between queues (recorded for vkback).
 pub(crate) extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::record::call!(crate::record::Entry::Wait, this, fence, value);
     if fence.is_null() {
         return E_INVALIDARG;
@@ -237,7 +237,7 @@ impl Written {
             }
             Written::SystemTimestamp => system_timestamp(),
         };
-        #[cfg(all(windows, feature = "diagnostics"))]
+        #[cfg(windows)]
         crate::timeline::told("written when its list had run", at as usize, value);
         // The GPU's write on the console: it may land in a GPU-only view, which has no CPU mapping here,
         // so it goes through the runtime's writer (victory-hle xmem `write_title`, boat30-3).
@@ -285,17 +285,17 @@ extern "system" fn present(
     plane_parameters: *const Plane,
     _parameters: *const u8,
 ) -> HRESULT {
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::record::call!(crate::record::Entry::Present, this, planes, crate::record::Bytes::of(plane_parameters, planes as usize), crate::record::Bytes::of(if planes > 0 && !plane_parameters.is_null() { unsafe { (*plane_parameters).resources } } else { std::ptr::null() }, if planes > 0 && !plane_parameters.is_null() { unsafe { (*plane_parameters).count as usize } } else { 0 }));
     let called = crate::timeline::span("the title's Present");
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::timeline::title_thread();
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::record::at_present(frame);
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::vklive::frame_presented();
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::vklive::frame_note(frame);
     if frame.is_power_of_two() {
         let (draws, dispatches) = crate::list::take_counts();
@@ -327,13 +327,13 @@ extern "system" fn present(
     }
     let _ = (this, planes, plane_parameters);
     called.end();
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     frame_ends();
     S_OK
 }
 
 /// Diagnostics: the title's present is over.
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 fn frame_ends() {
     crate::timeline::presented();
 }
@@ -402,7 +402,7 @@ unsafe fn read_batches(count: u32, batches: *const PageBatch, pool: u64, pool_pa
         let ranges = unsafe { std::slice::from_raw_parts(b.ranges, b.count as usize) };
         let mut at = b.destination;
         for r in ranges {
-            #[cfg(all(windows, feature = "diagnostics"))]
+            #[cfg(windows)]
             {
                 crate::count_page_ops(3, u64::from(r.count));
                 if r.kind == 1 {
@@ -484,11 +484,11 @@ pub(crate) extern "system" fn copy_page_mappings(
         return E_INVALIDARG;
     }
     let _called = crate::timeline::span("the title's CopyPageMappings");
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     crate::count_page_ops(2, 1);
     // SAFETY: the title passes `count` batches with their ranges.
     let ops = unsafe { read_batches(count, batches, pool, pool_pages) };
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     let ops = {
         use crate::record::{Arg, Bytes};
         let list: &[PageBatch] = if batches.is_null() || count == 0 {

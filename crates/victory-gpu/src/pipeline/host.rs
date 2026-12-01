@@ -38,13 +38,11 @@ pub(crate) struct GraphicsState {
 }
 
 /// A plain `#[repr(C)]` value's bytes (the recorder's pipeline events).
-#[cfg(feature = "diagnostics")]
 fn put_pod<T: Copy>(out: &mut Vec<u8>, value: &T) {
     // SAFETY: a plain value's own bytes.
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(std::ptr::from_ref(value).cast::<u8>(), size_of::<T>()) });
 }
 
-#[cfg(feature = "diagnostics")]
 impl GraphicsState {
     /// The state as bytes (`crate::record`'s CreatePipeline, read by vkback's
     /// `frame::gfx`): input element names as text, `depth_bounds` as a u32, then the title's own
