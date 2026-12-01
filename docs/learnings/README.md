@@ -49,6 +49,7 @@ running-the-game.md (how to run), then your topic.
 | [title-crash.md](title-crash.md) | The title crash at +0x4e9b54a/+0x4e9b578/+0x4e9b645: a use-after-release of an upload chunk's node list; what is ruled out, the open lead |
 | [perf-spikes.md](perf-spikes.md) | Renderer frame time and spikes: perf hand-offs 1-3, slot-read regression fixed, profiling setup, write_view as the next cost |
 | [dstorage.md](dstorage.md) | DirectStorage in the stream-in: per-request stage log, the guards-lock notice cost, slow-disk periods; DS falling behind does not make the long frames (row 6s2) |
+| [dsp-convolve.md](dsp-convolve.md) | The audio DSP's convolution (TVs, phone calls, reverb were silent): the response layout the title hands over, the overlap-save algorithm, the output-scaling doubt (textbook default), what stays silent and loud |
 | [cmdpool-fault.md](cmdpool-fault.md) | The m2 device loss (SQC read in RADV's 32-bit window): trim ruled out, address decode, CPU checks + dbuf0 sentinel + GPU-AV all clean; command-buffer recycling (VKB_CB_RECYCLE) removed the trim stall |
 | [vram.md](vram.md) | VRAM over a session: the arena stops at 36 blocks; memory no allocation names (RADV command-pool free list, trimmed), memory report by owner |
 | [gpu-time.md](gpu-time.md) | GPU time per present on the settled cell: per-pass/list gpuprof, DCC/L2/clamps/root buffers ruled out on GFX12, dynamic state per draw (fixed) |

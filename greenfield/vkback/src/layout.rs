@@ -18,8 +18,9 @@ pub struct Layout {
 /// fill and the slot-range check (desccheck.rs) all read it.
 ///
 /// The typed bindings are addressed by the title's slot (`0..heap_slots`); bindings 4/5 also hold
-/// the raw twins at `index + RAW_TWIN`. `VKB_SLOT_CENSUS` on the house scene reaches the last slot
-/// of every binding, so the arrays are sized to exactly those ranges. The old fixed 2^21/2^22
+/// the raw twins at `index + RAW_TWIN`. A slot census on the house scene (a contributor-side
+/// diagnostic of PR #34, not in the tree) reached the last slot of every binding, so the arrays are
+/// sized to exactly those ranges. The old fixed 2^21/2^22
 /// counts declared 20,971,520 descriptors against the device's 8,388,606
 /// (`VkPipelineLayoutCreateInfo-descriptorType-03018` and friends), and the storage-buffer pair
 /// alone was 2 over.
@@ -124,7 +125,7 @@ pub fn sampler(d: &Dev, q: Option<&SamplerDesc>) -> Result<vk::Sampler, String> 
     // D3D12_FILTER_ANISOTROPIC (0x55) and MIN_MAG_ANISOTROPIC_MIP_POINT (0x54), with their
     // comparison and min/max forms: the anisotropic bit.
     let aniso = f & 0x40 != 0;
-    let cmp = f & 0x180 == 0x80 || f & 0x180 == 0x80;
+    let cmp = f & 0x180 == 0x80;
     let reduction = match f & 0x180 {
         0x100 => Some(vk::SamplerReductionMode::MIN),
         0x180 => Some(vk::SamplerReductionMode::MAX),

@@ -104,6 +104,10 @@ UMEM_UNIX_SO           test   umem-test
 # VICTORY_SHADER_LOOP_LIMIT and the translator's other VICTORY_* switches are read in crates/victory-shader
 # (not walked here); its build.rs lists them (VICTORY_SHADER_SWITCHES) and each one's value keys
 # the shader cache through `translate-dir --fingerprint` (vkback shader.rs `cache_folder`).
+# crates/victory-hle is not walked either: its switches (VICTORY_DSP_CONVOLVE, VICTORY_DSP_GAIN,
+# VICTORY_XMA_DUMP, VICTORY_AUDIO_CAPTURE, ~40 more) stay outside this inventory. Owner, reason and
+# removal of the DSP pair are at their definitions in dsp.rs. Extending the walk to victory-hle and
+# listing its switches is its own change (the policy test fails on an entry nothing in ROOTS reads).
 
 # --- external and test
 CARGO_MANIFEST_DIR               external
