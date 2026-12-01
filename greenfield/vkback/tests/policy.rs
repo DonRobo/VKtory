@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Source trees the checks cover, relative to the repository root.
-const ROOTS: &[&str] = &["greenfield", "crates/victory-gpu"];
+const ROOTS: &[&str] = &["greenfield", "crates/victory-gpu", "crates/victory-hle"];
 const WARN_LINES: usize = 800;
 const FAIL_LINES: usize = 1500;
 const PREFIXES: &[&str] = &["VICTORY_", "VKB_", "UMEM_"];
