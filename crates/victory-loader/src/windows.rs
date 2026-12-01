@@ -426,8 +426,9 @@ impl LoadedImage {
                 // The title's entry point returning with 1 is one of the exit paths under
                 // investigation (issue #16). Catch it before the process tears down and log what the
                 // other title threads were in, with module+rva frames naming the last HLE calls.
+                // Only for a failure code: a normal quit returns 0 and needs no dump.
                 #[cfg(feature = "diagnostics")]
-                {
+                if code != 0 {
                     tracing::info!(code, "title entry returned: stacks of the other title threads");
                     crate::dump_stacks();
                 }
