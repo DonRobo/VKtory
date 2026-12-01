@@ -213,6 +213,11 @@ class Main(unittest.TestCase):
                 f.write(f'"{TAIL}" "{COLON}" "{NULL}"\n')
             self.assertEqual(ls.main([d, "--tasks", tasks, "--color", "never", "--strict"]), 0)
 
+    def test_repo_owner_file_resolves_copyresource(self):
+        kind = "CopyResource onto itself (skipped: the result is unchanged bytes)"
+        parts = ls.owner_parts(os.path.join(HERE, "owners.txt"), "owners.txt")
+        self.assertTrue(any(ls.owns(kind, text, [kind]) for _, text in parts))
+
     def test_no_errors(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "vk.log"), "w") as f:

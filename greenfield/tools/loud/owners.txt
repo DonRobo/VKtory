@@ -1,0 +1,3 @@
+# Loud-error owners whose searchable text is not quoted literally in docs/TASKS.md.
+# Format and matching: greenfield/tools/loud/loud-summary.py (rule 9/32: every kind has an owner).
+- **CopyResource onto itself (skipped: the result is unchanged bytes)**: docs/TASKS.md "CopyResource onto itself" — the HLE decode was checked; the title really passes the same resource twice and the copy is skipped.

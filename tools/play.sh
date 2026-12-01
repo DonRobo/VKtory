@@ -98,5 +98,5 @@ else
 fi
 # Loud errors (AGENTS.md rule 9) of this run, each with its owner (a docs/TASKS.md item, or an open issue when
 # GH_TOKEN is set and LOUD_ISSUES=1): <run>/loud.txt. A kind printed as UNKNOWN has no owner: open an issue.
-python3 -I "$VKTORY_ROOT/greenfield/tools/loud/loud-summary.py" "$D" ${LOUD_ISSUES:+--issues} || true
+python3 -I "$VKTORY_ROOT/greenfield/tools/loud/loud-summary.py" "$D" --owners "$VKTORY_ROOT/greenfield/tools/loud/owners.txt" ${LOUD_ISSUES:+--issues} || true
 exit "$rc"
