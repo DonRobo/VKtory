@@ -1,6 +1,6 @@
 //! Live driver: the title's GPU calls as they happen (the recorder's event
 //! stream, handed over in batches by the Wine side), replayed on
-//! [`VulkanBackend`] the way [`frame::replay::Replayer`] replays a capture.
+//! [`VulkanBackend`].
 //!
 //! Differences to the capture replay, all because the title is running:
 //! - Title memory is real: umem maps the title's GPU heaps, so buffers,
@@ -308,9 +308,6 @@ impl Live {
         let m2 = meta.clone();
         be.set_texture_provider(Box::new(move |k| provide(&m2, k)));
         be.live = true;
-        // The live switch VKB_NO_RTBUILD (structure builder off) was removed in the instance-node merge
-        // (2026-11-29, rule 28): the builder is needed (lit interiors, f267950f). vk-replay keeps it while
-        // recordings use the recording arena, where the builder does not work yet.
         be.debug_ops(false);
         crate::watch::start();
         be.use_direct_descriptors();

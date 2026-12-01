@@ -894,7 +894,7 @@ mod tests {
     use frame::d3d::ResourceDesc;
     use frame::texture::{TexKey, TextureInfo};
 
-    /// tex-diff (vk-texdiff --shapes): a 256x256 R8 texture with its full chain (rec5 placed 0xb45fbc000)
+    /// A 256x256 R8 texture with its full chain (rec5 placed 0xb45fbc000)
     /// has runs off 4 bytes in its small levels. Word runs and byte runs together copy exactly what the
     /// CPU detile gives, and the word runs alone are what detile.comp may take.
     #[test]

@@ -96,7 +96,7 @@ impl Mem {
 /// Where console shader containers come from.
 #[derive(Clone)]
 pub enum Containers {
-    /// Files `<stage>-<hash>.bin` in a folder: a frame capture's shaders (vk-replay), tests.
+    /// Files `<stage>-<hash>.bin` in a folder: tests.
     Dir(PathBuf),
     /// The shader store's database (`None`: a run without a store), and `Mem` for those the title
     /// created in this run that are not written yet.

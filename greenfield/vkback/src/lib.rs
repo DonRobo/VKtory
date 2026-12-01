@@ -36,7 +36,6 @@ pub mod backoff;
 pub mod pipejob;
 pub mod layout;
 pub mod pipestate;
-mod readback;
 mod census;
 mod uav;
 mod texback;
@@ -3947,8 +3946,8 @@ impl Backend for VulkanBackend {
             }
             self.snap = Some((a, v));
         }
-        // The issues per list are for vk-replay's report (`status`); live never reads them, and the
-        // copy of every issue name per list was ~200 map copies a present (coordinator, perf-9).
+        // Live never reads the issues per list (the replay report that did is gone; the non-live branch
+        // goes with the other `live == false` paths, TASKS "Retire the file-capture toolchain").
         let issues = if self.live { BTreeMap::new() } else { self.issues.iter().map(|(k, v)| (k.clone(), v.n)).collect() };
         self.list_start = (self.dispatches, self.draws, self.indirects, issues);
         // Taped for the recording threads in live batches (tape.rs); per-op mode submits real ones itself.
