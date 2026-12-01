@@ -410,15 +410,7 @@ fn renderer(rx: std::sync::mpsc::Receiver<Vec<u8>>) {
         STOPPED.store(true, Relaxed);
         return;
     }
-    let heap_slots = match vkback::layout::heap_slots() {
-        Ok(n) => n,
-        Err(e) => {
-            log_line(&format!("vkback live: renderer did not start: {e}"));
-            eprintln!("vkback live: ERROR renderer did not start: {e}");
-            STOPPED.store(true, Relaxed);
-            return;
-        }
-    };
+    let heap_slots = vkback::layout::HEAP_SLOTS;
     let cfg = vkback::Config { tools, capture: dir.clone(), shaders: vec![], skip_upload: Default::default(), heap_slots, heap_addrs: Default::default() };
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<vkback::live::Live, String> {
         let dev = vkback::dev::Dev::from_umem(m.clone())?;

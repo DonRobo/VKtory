@@ -30,10 +30,10 @@ pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
     [typed, typed, typed, typed, twin, twin, typed]
 }
 
-/// The heap's view slots: the title's 1,245,184. The run, vk-replay and vk-xlcost all read it here.
-pub fn heap_slots() -> Result<u32, String> {
-    Ok(1_245_184)
-}
+/// The heap's view slots: the title's 1,245,184 (both console versions). The run and the tools (vk-replay,
+/// vk-xlcost, vk-mutprobe) all take it from here.
+pub const HEAP_SLOTS: u32 = 1_245_184;
+const _: () = assert!(HEAP_SLOTS > 0 && HEAP_SLOTS <= crate::RAW_TWIN, "the typed slots of bindings 4/5 must stay below the raw twins");
 
 /// Makes the layout for a heap of `heap_slots` view slots.
 pub fn make(d: &Dev, heap_slots: u32) -> Result<Layout, String> {
