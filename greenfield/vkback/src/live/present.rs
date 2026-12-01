@@ -64,7 +64,7 @@ impl Live {
                 (self.log)(&format!("  sync so far: {} ops, {} epochs ({} by descriptor conflicts, {} prologues skipped), {} barriers ({} title, {} attachment), {} indirect clamps in {} prologues ({} checked in line), {} submits; {}", ss.ops, ss.epochs, ss.conflict_epochs, ss.skipped_prologues, ss.barriers, ss.title_barriers, ss.attachment_barriers, ss.clamps, ss.clamp_prologues, ss.clamp_verifies, self.be.submits, self.be.vk.report()));
             }
             (self.log)(&format!(
-                "  view table: entries {} shapes {}; events applied {} unparsed {}; textures filled by the GPU {}; submissions held behind waits {}, waits passed unmet at a present {}, wait values unreadable {}, small reads from umem's backing (GPU-only views) {}",
+                "  view table: entries {} shapes {}; events applied {} unparsed {}; textures filled by the GPU {}; submissions held behind waits {}, waits passed unmet at a present {}, fence waits passed unmet at a present {}, other queues' held entries run at a present {}, wait values unreadable {}, small reads from umem's backing (GPU-only views) {}",
                 self.table.entries.len(),
                 self.table.shapes.len(),
                 self.table_events[0],
@@ -72,6 +72,8 @@ impl Live {
                 self.be.gpu_filled,
                 self.wait_stats.0,
                 self.wait_stats.1,
+                self.present_force.0,
+                self.present_force.1,
                 self.value_unreadable.get(),
                 crate::selfread::backing_reads()
             ));

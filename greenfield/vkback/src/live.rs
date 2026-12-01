@@ -221,6 +221,9 @@ pub struct Live {
     label_writes: HashMap<u64, (u64, u64)>,
     /// Holds made, waits passed unmet at a present.
     pub wait_stats: (u64, u64),
+    /// Fence waits passed with an unmet value at a present, and held entries of other queues that the
+    /// present ran or passed (the console keeps another queue's wait across one present).
+    pub present_force: (u64, u64),
     /// While `<VKB_LIVE_SHOT>.trace` exists: every list call of the next frame goes to `<shot>.trace.txt`.
     trace: Option<std::fs::File>,
     /// The texture the frame's last barrier hands to the display (layout 31): what the title
@@ -345,6 +348,7 @@ impl Live {
             fence_values: HashMap::new(),
             label_writes: HashMap::new(),
             wait_stats: (0, 0),
+            present_force: (0, 0),
             trace: None,
             present_hint: None,
             rdc_on: false,
@@ -722,8 +726,14 @@ impl Live {
             Call::Present { resources, .. } => {
                 // victory-gpu: what a queue still holds at a present runs now, whatever it waits
                 // for (a wait is not kept across frames).
+                let before: Vec<(u64, usize)> = self.held.iter().map(|(q, h)| (*q, h.len())).collect();
                 let t0 = crate::tick::Tick::now();
                 self.release(true);
+                for (q, n) in before {
+                    if q != this {
+                        self.present_force.1 += n.saturating_sub(self.held.get(&q).map_or(0, |h| h.len())) as u64;
+                    }
+                }
                 self.be.pf("present: release what queues hold behind waits", t0);
                 crate::lat::ev("present", self.stats.presents + 1, 0);
                 // The presenter's blit and vkQueuePresent follow the frame's work on the submission
@@ -914,7 +924,16 @@ impl Live {
                             }
                             met || all
                         }
-                        Some(Held::Wait { fence, value }) => all || self.fence_values.get(fence).copied().unwrap_or(0) >= *value,
+                        Some(Held::Wait { fence, value }) => {
+                            let met = self.fence_values.get(fence).copied().unwrap_or(0) >= *value;
+                            if all && !met {
+                                self.present_force.0 += 1;
+                                if self.present_force.0 <= 8 {
+                                    (self.log)(&format!("vkback live: a fence wait was not met at a present: queue {q:#x} ({fence:#x} value {value:#x}) runs on"));
+                                }
+                            }
+                            all || met
+                        }
                         Some(Held::Signal { .. }) => true,
                         // Handled above.
                         Some(Held::Remap { .. }) => false,
