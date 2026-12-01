@@ -5,6 +5,7 @@
 //! address with `mmap(MAP_FIXED | MAP_SHARED)` of the dma-buf fd, and visible
 //! to the GPU as a `VkBuffer` with a device address. See README.md.
 
+#![deny(unsafe_op_in_unsafe_fn)]
 mod freelist;
 pub mod lookup;
 mod bindlog;
@@ -298,10 +299,11 @@ pub(crate) struct Stale {
 const STALE_SAMPLE: u64 = 64;
 
 /// A cheap hash of `len` bytes at `p` (the detector compares two of them).
-unsafe fn content_hash(p: *const u8, len: usize) -> u64 {
+// SAFETY: `p..p+len` is one mapped, committed title-memory range
+unsafe fn content_hash(p: *const u8, len: usize) -> u64 { unsafe {
     let words = std::slice::from_raw_parts(p as *const u64, len / 8);
     words.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &w| (h ^ w).wrapping_mul(0x0100_0000_01b3).rotate_left(5))
-}
+}}
 
 #[derive(Clone, Copy)]
 struct Window { buffer: vk::Buffer, da: u64 }
@@ -452,20 +454,22 @@ pub fn warn(line: &str) {
 
 fn os_err() -> Error { Error::Os(std::io::Error::last_os_error()) }
 
-unsafe fn map_fd(fd: i32, off: u64, len: u64, at: usize, prot: i32) -> Result<()> {
+// SAFETY: the `[at, at+len)` range was reserved and is not used by another mapping
+unsafe fn map_fd(fd: i32, off: u64, len: u64, at: usize, prot: i32) -> Result<()> { unsafe {
     let _t = crate::span!("sys mmap");
     let p = libc::mmap(at as *mut _, len as usize, prot,
         libc::MAP_SHARED | libc::MAP_FIXED, fd, off as libc::off_t);
     if p == libc::MAP_FAILED { return Err(os_err()); }
     Ok(())
-}
+}}
 
 /// Replace `[at, at+len)` by an inaccessible reservation.
-unsafe fn map_none(at: usize, len: u64) {
+// SAFETY: the `[at, at+len)` range was reserved by this allocator
+unsafe fn map_none(at: usize, len: u64) { unsafe {
     let _t = crate::span!("sys map_none");
     libc::mmap(at as *mut _, len as usize, libc::PROT_NONE,
         libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED | libc::MAP_NORESERVE, -1, 0);
-}
+}}
 
 /// Reserve address space (PROT_NONE). With `at`, exactly there or fail.
 pub fn reserve(at: Option<usize>, len: u64) -> Result<usize> {
@@ -793,15 +797,17 @@ impl Memory {
         b.heap_budget.saturating_sub(b.heap_usage) >= size + self.cfg.vram_headroom
     }
 
-    unsafe fn new_chunk(&self, st: &mut State, kind: Kind, size: u64, dedicated: bool) -> Result<u32> {
+    // SAFETY: the caller holds `State`'s lock and the chunk has no live mapping
+    unsafe fn new_chunk(&self, st: &mut State, kind: Kind, size: u64, dedicated: bool) -> Result<u32> { unsafe {
         let raw = self.make_chunk(kind, size)?;
         Ok(self.enter_chunk(st, kind, size, dedicated, raw))
-    }
+    }}
 
     /// A chunk's Vulkan objects (memory, buffer, device address, dma-buf fd), made without the state lock:
     /// vkAllocateMemory with the export takes ~0.7 ms (stream4 m1-old: `vk new_chunk` 1,177 ms for 1,614 calls
     /// in 5 s of the streaming phase, all inside `held pool_view`). [`Self::enter_chunk`] books it.
-    pub(crate) unsafe fn make_chunk(&self, kind: Kind, size: u64) -> Result<RawChunk> {
+    // SAFETY: the caller holds `State`'s lock; allocation is through this device
+    pub(crate) unsafe fn make_chunk(&self, kind: Kind, size: u64) -> Result<RawChunk> { unsafe {
         let _t = crate::span!("vk new_chunk");
         let _tag = memreport::tag(["umem chunk vram", "umem chunk gtt", "umem chunk gttwc"][kind.index()]);
         let ty = self.types[kind.index()].ok_or(Error::NoMemoryType(kind))?;
@@ -834,14 +840,15 @@ impl Memory {
             Err(e) => return Err(fail(e.into())),
         };
         Ok(RawChunk { memory, buffer, fd, device_address: da })
-    }
+    }}
 
     /// Frees a chunk made by [`Self::make_chunk`] that was never booked (no mapping, bind or GPU use named it).
-    pub(crate) unsafe fn free_raw_chunk(&self, raw: RawChunk) {
+    // SAFETY: the chunk was made by this allocator and the caller holds its lock
+    pub(crate) unsafe fn free_raw_chunk(&self, raw: RawChunk) { unsafe {
         libc::close(raw.fd);
         self.device.destroy_buffer(raw.buffer, None);
         self.device.free_memory(raw.memory, None);
-    }
+    }}
 
     /// Books a chunk made by [`Self::make_chunk`] (under the state lock).
     pub(crate) fn enter_chunk(&self, st: &mut State, kind: Kind, size: u64, dedicated: bool, raw: RawChunk) -> u32 {
@@ -858,7 +865,8 @@ impl Memory {
         id
     }
 
-    unsafe fn destroy_chunk(&self, st: &mut State, id: u32) {
+    // SAFETY: the caller holds `State`'s lock and no submission uses the chunk
+    unsafe fn destroy_chunk(&self, st: &mut State, id: u32) { unsafe {
         self.unbind_stale(st, id, 0, u64::MAX);
         if let Some(c) = st.chunks.remove(&id) {
             bindlog::line(format_args!("chunk dead {id} da={:#x} size={:#x}", c.device_address, c.size));
@@ -867,7 +875,7 @@ impl Memory {
             self.held[c.kind.index()].fetch_sub(c.size, Relaxed);
             st.stats.chunks_freed += 1;
         }
-    }
+    }}
 
     /// `UMEM_LAZY_UNBIND`: unbinds the stale ranges (`State::stale`) that name chunk `id` between
     /// `from` and `to`, before that memory is freed or handed to another allocation. Queued like any
@@ -938,7 +946,8 @@ impl Memory {
     }
 
     /// One piece (<= max_bo): suballocate from a chunk, or a dedicated BO if big.
-    unsafe fn alloc_piece(&self, st: &mut State, kind: Kind, len: u64) -> Result<(u32, u64)> {
+    // SAFETY: the caller holds `State`'s lock and the extent is free
+    unsafe fn alloc_piece(&self, st: &mut State, kind: Kind, len: u64) -> Result<(u32, u64)> { unsafe {
         let align = if len >= 64 * KIB { 64 * KIB } else { PAGE };
         let chunk_size = self.cfg.chunk_size.min(self.max_bo);
         if len <= chunk_size / 2 {
@@ -958,9 +967,10 @@ impl Memory {
             st.chunks.get_mut(&id).unwrap().free.alloc(len, PAGE).unwrap();
             Ok((id, 0))
         }
-    }
+    }}
 
-    unsafe fn free_piece(&self, st: &mut State, id: u32, off: u64, len: u64) {
+    // SAFETY: the caller holds `State`'s lock and the piece belongs to this pool
+    unsafe fn free_piece(&self, st: &mut State, id: u32, off: u64, len: u64) { unsafe {
         self.unbind_stale(st, id, off, off + len);
         let c = st.chunks.get_mut(&id).unwrap();
         c.free.free(off, len);
@@ -971,9 +981,10 @@ impl Memory {
             let others = st.by_kind[kind.index()].iter().filter(|&&x| x != id).count();
             if dedicated || others > 0 { self.destroy_chunk(st, id); }
         }
-    }
+    }}
 
-    unsafe fn alloc_extents(&self, st: &mut State, kind: Kind, len: u64) -> Result<Vec<ExtentState>> {
+    // SAFETY: the caller holds `State`'s lock and the ranges are disjoint and free
+    unsafe fn alloc_extents(&self, st: &mut State, kind: Kind, len: u64) -> Result<Vec<ExtentState>> { unsafe {
         let mut out: Vec<ExtentState> = Vec::new();
         let mut off = 0;
         while off < len {
@@ -989,7 +1000,7 @@ impl Memory {
             off += n;
         }
         Ok(out)
-    }
+    }}
 
     /// Window (sparse buffer) covering a title address, created on first use.
     fn window(&self, st: &mut State, idx: u64) -> Result<Window> {

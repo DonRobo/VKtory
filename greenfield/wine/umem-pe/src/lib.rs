@@ -28,7 +28,8 @@ static DISPATCH: AtomicU64 = AtomicU64::new(0);
 /// `path` points to a NUL-terminated string. The process runs under Wine (the call goes through
 /// ntdll's `NtQueryVirtualMemory` with a Wine-only class).
 #[no_mangle]
-pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 {
+// SAFETY: the Wine caller passes a valid NUL-terminated path for this process lifetime
+pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 { unsafe {
     let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
     let dispatcher = GetProcAddress(ntdll, c"__wine_unix_call_dispatcher".as_ptr().cast()) as *const u64;
     let query = GetProcAddress(ntdll, c"NtQueryVirtualMemory".as_ptr().cast());
@@ -49,7 +50,7 @@ pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 {
     if st != 0 { return st; }
     FUNCS.store(res[1], Ordering::Relaxed);
     0
-}
+}}
 
 /// Call the unix side: code = OP_*, `c` the argument block. Returns the NTSTATUS of the dispatch (0 = ok);
 /// the call's own result is `c.ret`.
@@ -57,10 +58,11 @@ pub unsafe extern "C" fn umem_init(path: *const u8) -> i32 {
 /// # Safety
 /// `c` points to a valid, writable [`Call`] laid out as the Unix side expects for `code`.
 #[no_mangle]
-pub unsafe extern "C" fn umem_call(code: u32, c: *mut Call) -> i32 {
+// SAFETY: the Wine unix-call dispatcher passes a valid `Call` for the call code
+pub unsafe extern "C" fn umem_call(code: u32, c: *mut Call) -> i32 { unsafe {
     let disp = DISPATCH.load(Ordering::Relaxed);
     if disp == 0 { (*c).ret = -1000; return -1; }
     type D = unsafe extern "system" fn(u64, u32, *mut c_void) -> i32;
     let disp: D = std::mem::transmute(disp);
     disp(FUNCS.load(Ordering::Relaxed), code, c as *mut c_void)
-}
+}}

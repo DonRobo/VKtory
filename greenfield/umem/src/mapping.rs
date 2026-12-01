@@ -482,7 +482,8 @@ impl Memory {
 
     /// Makes the pool chunks `missing` (indices) of `size` bytes in `kind`, without the state lock:
     /// a VRAM pool spills to GTT write-combined when VRAM is full. On failure the ones made are freed.
-    unsafe fn make_pool_chunks(&self, missing: &[usize], kind: Kind, size: u64) -> Result<Vec<(usize, crate::RawChunk, Kind)>> {
+    // SAFETY: the chunk indices were reserved under `State`'s lock
+    unsafe fn make_pool_chunks(&self, missing: &[usize], kind: Kind, size: u64) -> Result<Vec<(usize, crate::RawChunk, Kind)>> { unsafe {
         let mut made = Vec::with_capacity(missing.len());
         for &idx in missing {
             // `can_grow` reads `held`, which counts a chunk once it is entered, so the chunks this call
@@ -514,7 +515,7 @@ impl Memory {
             }
         }
         Ok(made)
-    }
+    }}
 
     /// Kind of the physical chunk holding pool offset `offset`, if backed yet.
     pub fn pool_chunk_kind(&self, pool: Pool, offset: u64) -> Option<Kind> {

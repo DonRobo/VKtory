@@ -163,7 +163,7 @@ impl Order {
         Ok(Order { tl, queued: 0.into(), taken: 0.into(), dirty: false.into(), outbox: Mutex::new(VecDeque::new()), sending: Mutex::new(()), reader: 0.into(), reader_submitted: 0.into(), reader_reserved: 0.into(), sender: Default::default() })
     }
 
-    pub(crate) unsafe fn destroy(&self, device: &ash::Device) { device.destroy_semaphore(self.tl, None); }
+    pub(crate) unsafe fn destroy(&self, device: &ash::Device) { unsafe { device.destroy_semaphore(self.tl, None); }}
 
     /// Binds were queued, or a flush prepared (under the state lock): the sender thread, if there is
     /// one, takes them (`Memory::start_bind_sender`; unpark is a lock-free flag, no wait).
@@ -544,13 +544,14 @@ impl Memory {
     pub fn buried(&self) -> usize { crate::lockwait::lock(&self.state).unwrap().graveyard.len() }
 
     /// Teardown: everything buried is freed (the device is idle).
-    pub(crate) unsafe fn reap_all(&self, st: &mut State) {
+    // SAFETY: the caller holds `State`'s lock and the timeline is owned by this device
+    pub(crate) unsafe fn reap_all(&self, st: &mut State) { unsafe {
         for d in st.graveyard.drain(..) {
             libc::close(d.fd);
             self.device.destroy_buffer(d.buffer, None);
             self.device.free_memory(d.memory, None);
         }
-    }
+    }}
 }
 
 #[cfg(test)]
