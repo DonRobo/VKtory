@@ -257,6 +257,21 @@ impl TextureInfo {
         })
     }
 
+    /// For console-linear textures: each level's byte offset and row pitch in the title's memory.
+    /// The console packs linear mips smallest first (`tiling::linear`), which need not match a Vulkan
+    /// linear image's per-level layout; a probe compares the two (`vkback imgmake.rs`).
+    pub fn linear_mip_layouts(&self) -> Option<Vec<(u64, u64)>> {
+        if self.tiling != Tiling::Linear || self.layers != 1 || self.dimensions != 2 {
+            return None;
+        }
+        let t = self.console_texture().ok()?;
+        let l = &t.planes[0].layout;
+        if l.slices != 1 {
+            return None;
+        }
+        Some(l.mips.iter().map(|m| (m.offset, u64::from(m.pitch) * u64::from(l.desc.element_bytes))).collect())
+    }
+
     /// Converts the bytes of a `host.bin` record (D3D12 placed footprints,
     /// rows `row_pitch` apart) to the packed output layout.
     pub fn pack_host(&self, t: &HostTexture, data: &[u8]) -> Option<Vec<u8>> {

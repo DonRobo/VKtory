@@ -19,6 +19,9 @@ pub(crate) const LINEAR_SKIP_REASONS: [&str; 18] = [
 pub(crate) struct InPlace {
     pub(crate) made: u64,
     pub(crate) skips: [u64; LINEAR_SKIP_REASONS.len()],
+    /// (candidate textures, shapes whose Vulkan level layout matches the console's); one image per shape.
+    pub(crate) mip_probe: (u64, u64),
+    mip_probe_done: std::collections::HashSet<(vk::Format, u32, u32, u32)>,
 }
 
 impl VulkanBackend {
@@ -184,7 +187,15 @@ impl VulkanBackend {
         if desc.flags & TARGET != 0 { self.tex_in_place.skips[1] += 1; return Ok(None); }
         if desc.samples > 1 { self.tex_in_place.skips[2] += 1; return Ok(None); }
         if desc.depth_or_array > 1 { self.tex_in_place.skips[3] += 1; return Ok(None); }
-        if desc.mip_levels() > 1 { self.tex_in_place.skips[4] += 1; return Ok(None); }
+        if desc.mip_levels() > 1 {
+            self.tex_in_place.skips[4] += 1;
+            // Probe before the early return: this is the largest reason for a copying image.
+            let info = self.tex.as_mut().and_then(|p| p(&k)).map(|(i, _)| i.clone());
+            if let Some(info) = info.filter(|i| i.tiling == frame::texture::Tiling::Linear && i.mips > 1) {
+                self.probe_linear_mips(desc, &info);
+            }
+            return Ok(None);
+        }
         let uav = desc.flags & UNORDERED != 0;
         let Some((fmt, bpp)) = fmt::dxgi(desc.format, false) else { self.tex_in_place.skips[5] += 1; return Ok(None) };
         if fmt::is_depth(fmt) || fmt::is_bc(fmt) {
@@ -293,5 +304,48 @@ impl VulkanBackend {
     pub(crate) fn linear_skip_report(&self) -> String {
         LINEAR_SKIP_REASONS.iter().zip(self.tex_in_place.skips).filter(|(_, n)| *n != 0)
             .map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Read-only probe: create one LINEAR image with the full mip chain and compare each level's
+    /// offset and row pitch with the console's linear layout. Answers the first question of the
+    /// mipmap task without changing any binding.
+    fn probe_linear_mips(&mut self, desc: &ResourceDesc, info: &frame::texture::TextureInfo) {
+        self.tex_in_place.mip_probe.0 += 1;
+        let Some((fmt, _)) = fmt::dxgi(desc.format, false) else { return };
+        let key = (fmt, desc.width as u32, desc.height.max(1) as u32, info.mips);
+        if !self.tex_in_place.mip_probe_done.insert(key) {
+            return;
+        }
+        let Some(console) = info.linear_mip_layouts() else { return };
+        let ci = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(fmt)
+            .extent(vk::Extent3D { width: key.1, height: key.2, depth: 1 })
+            .mip_levels(info.mips)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST);
+        let Ok(image) = (unsafe { self.d.dev.create_image(&ci, None) }) else {
+            self.note("mip linear probe: Vulkan image creation refused", || format!("{}x{} fmt {fmt:?} mips {}", key.1, key.2, info.mips));
+            return;
+        };
+        let mut matches = true;
+        let mut detail = vec![];
+        for mip in 0..info.mips {
+            let l = unsafe { self.d.dev.get_image_subresource_layout(image, vk::ImageSubresource { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: mip, array_layer: 0 }) };
+            let (want_off, want_pitch) = console[mip as usize];
+            if l.offset != want_off || u64::from(l.row_pitch) != want_pitch {
+                matches = false;
+            }
+            if detail.len() < 4 {
+                detail.push(format!("m{mip} vk @{:#x} pitch {} console @{:#x} pitch {}", l.offset, l.row_pitch, want_off, want_pitch));
+            }
+        }
+        unsafe { self.d.dev.destroy_image(image, None) };
+        if matches {
+            self.tex_in_place.mip_probe.1 += 1;
+        }
+        self.note("mip linear probe: console/Vulkan level layouts", || format!("{}x{} fmt {fmt:?} mips {} match={matches}: {}", key.1, key.2, info.mips, detail.join("; ")));
     }
 }

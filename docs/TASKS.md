@@ -1053,30 +1053,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   face flicker in the cutscene. Not a regression: a build bisect (2026-12-01) found the flicker already in the first
   build that draws this shadow at all, #19 (2673964, "a targetless draw renders over the device's largest
   framebuffer"); builds before #19 draw no shadow there. So the shadow pass has rendered this shadow wrong since it
-  first became visible. **Also in free roam (issue #135, Seen on: 5b32ce3 and 69ea30b, contributor builds on 31c20c7 /
-  7c7bba5 with local changes outside the shadow pass, RX 9070 XT):** a large static shadow on a floor at night
-  drops out or darkens in 5-7 of 40 consecutive frames, always at the same spot, also while standing still: the
-  same symptom without camera or character motion. Suspects follow from #19: what the targetless draw writes and over which area (the
+  first became visible. Suspects follow from #19: what the targetless draw writes and over which area (the
   device's largest framebuffer vs the console's own extent for that pass), and what reads its result.
-- **Measured (flickercap 2026-12-01, VKB_TLCAP on greenfield/flickercap, base 0abee3ec1; the tool is not merged yet):** the
-  target-less draws are an 80x45 tile binning pass (conservative rasterisation, atomic Or/Min/Max and a constant
-  store) and a 640x360 atomic-Or pass. Every read of their images comes after title barriers naming them (no missing
-  barrier); their writes are order-independent; ForcedSampleCount 0, conservative raster made, the area does not
-  clip. Tile masks between frames change little in a still shot (a one-frame flip next to a face). Nothing wrong
-  is shown in the pass itself, and the 640x360 pass's image is not identified yet.
-- **Start:** a maintainer F9 mark with `VKB_TLCAP=1` at the moment the face shadow flickers (the VKB_TLCAP tool on branch greenfield/flickercap, "Target-less
-  draws over 3 frames"), then the tiles over the face across the 3 frames, and the pass's inputs (per-tile depth range,
-  volume list) and readers.
-
-### Image stores are float-typed whatever the view's format
-- **Goal:** a console image store reaches the image as the console writes it, in a shader image type that matches the
-  view's numeric type (Vulkan: the view format's numeric type must match the image's sampled type).
-- **Known (Seen on: 0abee3ec1, flickercap 2026-12-01):** victory-shader `emit/lower.rs` (image store lowering, "stores are
-  taken to write all four channels of a float format") emits `textureStore.f32` for every image store except the
-  one-channel counter case, so dxil-spirv makes a float storage image. Pixel shader 5ad3a82b1c3cc63a30f2451375447485
-  (boat cutscene tile binning) stores the constant 1 (bits 0x1, float 2^-149) that way to an R8_UINT view. RADV
-  writes the bits (the tile flags read 1), but the type mismatch is undefined. Needs: the store's type from the view
-  (or a typeless/raw store), and a validation run to see whether the layers report it.
+- **Start:** one RenderDoc capture of a frame with the wrong shadow (`docs/tools.md` "RenderDoc frame capture"):
+  the targetless draws of the shadow pass, their viewport/scissor and render area, and the consecutive frames'
+  results compared.
 
 ### In-place linear textures: contents check
 - **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
