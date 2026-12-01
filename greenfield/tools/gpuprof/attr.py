@@ -48,6 +48,11 @@ print(f"  => character total {ch/1e3:.2f} ms ({100*ch/total:.1f} %) in {chn} ops
 print(f"\ntop {top} shader families:")
 for fam, (us, n, mx, cl) in sorted(by_fam.items(), key=lambda x: -x[1][0])[:top]:
     print(f"  {us/1e3:7.2f} ms {n:5d} ops max {mx:6.0f} us  [{cl}] {fam}")
+print(f"\ntop {top} individual ops (latency-bound walks show up here):")
+for i, kind, lst, ps, pipe, us in sorted(F['ops'], key=lambda x: -x[5])[:top]:
+    cl, fam = label(F['pipe'].get(pipe, []), names)
+    print(f"  {us:7.0f} us  {kind:8s} pass {ps:5d}  [{cl}] {fam}")
+
 if show:
     print(f"\nfamilies of classes matching {show}:")
     for fam, (us, n, mx, cl) in sorted(by_fam.items(), key=lambda x: -x[1][0]):
