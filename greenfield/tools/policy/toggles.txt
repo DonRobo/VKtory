@@ -32,7 +32,6 @@ VKB_DRY                debug  vk-replay: no GPU work
 VKB_VALDUMP            debug  <pixel hash prefix>[:<w>x<h>]: every 32-bit value of that pixel shader at the probe point's 32x32 texels -> <shot>.valdump.bin (valdump.rs, jar)
 VKB_DXIL_PROBE         path   dxil-probe tool
 VKB_FILL               test   constant ramp into one R32_FLOAT texture
-VKB_GPUCMP             debug  compare a view's bytes as the GPU reads them
 VKB_LAT                debug  latency trace (lat.rs)
 VKB_FREC_ARM           debug  gpuprof on every frame of a window, slow frames kept (frec.rs)
 VKB_LIVE_CACHE         path   folder of the translations databases, one SQLite file per translator key (default <store>/db, without a store <VKB_LIVE_DIR>/shader-db; shaderdb.rs)
