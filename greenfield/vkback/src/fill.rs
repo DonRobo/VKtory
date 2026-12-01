@@ -514,7 +514,8 @@ impl VulkanBackend {
                     byte_copies.push((z.buf, vk::BufferCopy { src_offset: 0, dst_offset: lin_off + l, size: n }));
                     continue;
                 }
-                let Some(g) = tm.locate_span(address + t, n).filter(|g| g.remaining >= n) else {
+                // Not `locate_span`: the whole range was counted as FILL above.
+                let Some(g) = tm.m.locate_span((address + t) as usize, n).filter(|g| g.remaining >= n) else {
                     self.note("texture byte run not in one umem buffer (no GPU fill)", || format!("{address:#x}+{t:#x} len {n} fmt {} {}x{}", info.format, info.width, info.height));
                     // Where its mappings lie can change with the title's next commit.
                     return Ok(Prepared::NotNow(self.tm.as_ref().map_or(vec![], |t| t.backing_held(address, tiled_bytes))));
