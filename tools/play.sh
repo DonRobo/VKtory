@@ -7,6 +7,8 @@
 #   AUTOPRESS=0     do not press Enter (pad A) at start-up; by default it is pressed every 2 s until the
 #                   world shows (>= 1000 draws a frame three samples in a row), then you drive
 #   STORE_WARM=0    skip the shader store's warm step (tools/store-warm.sh)
+#   VKTORY_SAVE=<name>  start from a saved copy of the title's saves (tools/save.sh restore <name>),
+#                   then put the previous saves back when the run ends
 #   VKTORY_CONSOLE=series-s   run the title's Series S version (default: series-x); the console the title
 #                   sees is also written to <run>/console.txt
 #   MEASURE=1       with VKTORY_LOCK=1: also hold the build lock for the whole run (measurement runs)
@@ -33,6 +35,11 @@ export VKTORY_CONSOLE
 
 D=$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$D"
+if [ -n "${VKTORY_SAVE:-}" ]; then
+    "$(dirname "$0")/save.sh" backup current
+    "$(dirname "$0")/save.sh" restore "$VKTORY_SAVE"
+    trap '"$(dirname "$0")/save.sh" restore current' EXIT
+fi
 printf '%s\n' "$VKTORY_CONSOLE" > "$D/console.txt"
 cat "$B/commit.txt" > "$D/build.txt" 2>/dev/null || true
 
