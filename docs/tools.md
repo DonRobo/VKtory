@@ -358,6 +358,13 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
 
 ## Performance
 
+### Save points
+- `tools/save.sh backup|restore|add|list`: named copies of the title's save folder in the prefix
+  (`VKTORY_PREFIX`), kept under `VKTORY_DATA/saves-backup/`. `add <name> <zip-or-dir>` stores a save without
+  touching the current one. `play.sh` with `VKTORY_SAVE=<name>` restores that copy for one run and puts the
+  saves from before back when the run ends (a killed run leaves them as `before-run-<run>`), so a scene starts
+  from the same point every time.
+
 ### Frame flight recorder: every frame of a run, the slow ones explained (frec + frames.py, boat30, boat30-2)
 - **Answers:** which frames of a run are over 33.3 ms (over ALL frames of the world window, not a steady state),
   and for each slow frame what took its time: renderer busy and CPU, renderer profile labels by group (pipeline,
@@ -416,14 +423,15 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   `python3 greenfield/tools/gpuprof/attr.py <run> [k] --names names.tsv [--top N] [--class REGEX]`.
   For all profiled frames at once, or an A/B of two runs, use
   `python3 greenfield/tools/gpuprof/compare.py <runA> [runB] --names names.tsv [--top N]`: it reports
-  mean ms/frame and, with two runs, B-A deltas by class, shader family and pass. It also adds the
+  mean ms/frame and, with two runs, B-A deltas by class, shader family, pass and title list (numbered
+  in frame order like passes; the `gpuprof list` lines name each one's title id). It also adds the
   `sync` class (barriers + descriptor copies), which sits outside `attr.py`'s op spans. The shader
   classification lives in `classes.py`, shared by both tools.
 - **Where:** vkback `gpuprof.rs` (`gpuprof op/pipe/passdesc` lines in vk.log, greenfield/prison-perf 5998548cc),
   `greenfield/tools/gpuprof/`.
 - **Cost:** no extra run; the profiled frame waits for the GPU (one hitch); ~15k log lines per profiled frame.
 - **Limits:** the marks serialise the frame: sums are upper bounds (prison 48.7 ms marked vs 45.5 ms unmarked busy),
-  good for ranking; the clamp prologue and texture refresh copies are outside the op spans; classes are name regexes
+  good for ranking; the clamp prologue is still outside the op spans (its command buffer is long-lived, so start/end marks produced bogus multi-second spans); texture-refresh copies are marked; classes are name regexes
   (attr.py `label`).
 
 ### Translation cost ranking (vk-xlcost + rank.py)
