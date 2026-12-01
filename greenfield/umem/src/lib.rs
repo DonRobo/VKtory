@@ -575,6 +575,7 @@ impl Memory {
                 let mut deriv = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
+                let mesh_raw = &raw mut mesh; // no borrow: the bit is cleared after the feature query
                 if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
                 if has(ash::khr::fragment_shader_barycentric::NAME) { exts.push(ash::khr::fragment_shader_barycentric::NAME.as_ptr()); g2 = g2.push_next(&mut bary); }
                 if has(ash::khr::shader_quad_control::NAME) { exts.push(ash::khr::shader_quad_control::NAME.as_ptr()); g2 = g2.push_next(&mut quad); }
@@ -629,6 +630,9 @@ impl Memory {
                 let mut report_f = vk::PhysicalDeviceDeviceMemoryReportFeaturesEXT::default();
                 if report { exts.push(ash::ext::device_memory_report::NAME.as_ptr()); g2 = g2.push_next(&mut report_f); }
                 instance.get_physical_device_features2(pdev, &mut g2);
+                // The queried mesh sub-feature cannot be enabled without primitiveFragmentShadingRate
+                // (VUID-...meshShader-07033); no translated program uses per-primitive shading rates.
+                unsafe { (*mesh_raw).primitive_fragment_shading_rate_mesh_shader = vk::FALSE; }
                 let mut report_ci = vk::DeviceDeviceMemoryReportCreateInfoEXT::default().pfn_user_callback(Some(memreport::callback));
                 let mut dci = vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut g2);
                 if va_report { dci = dci.push_next(&mut vaf); }
