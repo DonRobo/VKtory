@@ -28,7 +28,6 @@ VKB_FILL_PARTIAL       ab     0 = a texture fill is refused whole while any page
 VKB_COVER              debug  coverage dump of one pipeline
 VKB_CLAMP_VERIFY       debug  1 = check indirect dispatches at risk of args read early by the epoch prologue clamp (sync.rs verify_clamp, gpu-hints #5)
 VKB_DIFFBUF            debug  buffer diff
-VKB_DRY                debug  vk-replay: no GPU work
 VKB_VALDUMP            debug  <pixel hash prefix>[:<w>x<h>]: every 32-bit value of that pixel shader at the probe point's 32x32 texels -> <shot>.valdump.bin (valdump.rs, jar)
 VKB_DXIL_PROBE         path   dxil-probe tool
 VKB_FILL               test   constant ramp into one R32_FLOAT texture
@@ -44,17 +43,13 @@ VKB_MARKS              ab     per-op GPU timestamps (cost 5-20 ms; off for GPU b
 VKB_MERGE_PASS         ab     merged render passes (replay: within noise)
 VKB_MSDEBUG            debug  mesh shader debug
 VKB_NARROW             ab     narrow barrier scopes (replay: within noise)
-VKB_NOP_TIMING         debug  vk-replay
 VKB_NO_PIPELINE_CACHE  debug
-VKB_NO_RTBUILD         ab     vk-replay only: drop the ray-tracing structure builder (recordings use the recording arena, where the builder does not work yet; remove when replays run the builder)
 VKB_PEEK               debug
 VKB_POOL_TRIM_MS       debug runtime  command pool trim interval in ms; 0 = every retire (stress repro of the m2 device loss, residency.rs)
 VKB_DBUF0_SENTINEL     debug  1 = keep the old resource descriptor buffer after the move to BAR, storage bindings -> a canary checked once a second (m2 device-loss test, desccheck.rs)
 VKB_REC_THREADS        tune runtime   threads that record taped lists into Vulkan; 1 = every command on the renderer (tape.rs)
 VKB_PIPE_THREADS       tune   pipeline workers during play (default 3; all cores but two while waiting or warming, pipejob.rs)
-VKB_PREAPPLY           debug  vk-replay
 VKB_PRESENT_CALL       ab     present target from Present, not from the barrier hint
-VKB_PROBE              debug  vk-replay
 VKB_PTRACE_ANY         debug  prctl(PR_SET_PTRACER_ANY) for eu-stack
 VKB_REFRESH_MB         tune
 VKB_REFRESH_MS         tune
@@ -66,7 +61,6 @@ VKB_SKIP_FILE          debug  pipelines to skip
 VKB_STATS              debug  pipeline statistics query
 VKB_SYNC               ab     global / title-all instead of precise sync (sync-bug bisect)
 VKB_SYNC_OPS           debug  submit and wait per op: the only way to pin a hang
-VKB_TEST_SHADER        debug  vk-replay
 VKB_TEXTURE_ROOM       ab     texture budget (texture code)
 VKB_GTT_BUDGET_GB      ab     caps the GTT budget the texture line reads (streaming A/B)
 UMEM_BIND_MERGE        ab runtime     0 = one SparseMemoryBind per queued piece instead of merging adjacent ones (umem binds.rs)
@@ -75,7 +69,6 @@ UMEM_LAZY_UNBIND_MS    tune   how long an unviewed range may stay bound on the G
 UMEM_STRICT            debug  1 = umem takes no shortcut that hides GPU faults: forces UMEM_LAZY_UNBIND off (umem binds.rs, title-waits row 6s4)
 VKB_FAULT_SITES        debug  time and fault counts of the renderer's reads of its own memory (selfread.rs)
 VKB_TEXTURE_SWEEP      ab     texture sweep (texture code)
-VKB_TEX_LAZY           ab     vk-replay
 VKB_TEX_POLL           ab     texture polling (texture code)
 VKB_TITLE_KIND         ab     title memory kind in the replay (+11% in GTT, one run)
 VKB_TRACE              debug
