@@ -3,7 +3,9 @@ use super::*;
 
 impl Live {
     pub(super) fn present(&mut self, resources: &[u64]) {
-        // Debug trigger files are polled by `triggers.rs`, off this thread; take their bits once.
+        // Debug trigger files are polled by `triggers.rs`, off this thread; take their bits once. A bit can come
+        // from a stat made before this thread removed the file (the work can outlast the 20 ms poll), so each
+        // use checks its file again; a probe frame in progress ends at the next present whatever the bits say.
         let tr = self.triggers.take();
         let arm = self.frec.at_present(self.stats.presents, self.busy_us, self.be.prof_snap());
         self.store_poll();
@@ -115,7 +117,7 @@ impl Live {
                 rdc_template(&format!("{}-mark{n}-rdc", base.display()));
                 rdc_call(19, self.be.d.instance.handle());
                 self.rdc_on = true;
-            } else if tr & crate::triggers::RDC != 0 {
+            } else if tr & crate::triggers::RDC != 0 && rdc.exists() {
                 if rdc_template(&format!("{}-rdc", base.display())) {
                     rdc_call(19, self.be.d.instance.handle());
                     self.rdc_on = true;
@@ -142,14 +144,14 @@ impl Live {
                 }
                 let _ = std::fs::remove_file(&gp);
             }
-            if arm.start || tr & crate::triggers::GPUPROF != 0 {
+            if arm.start || (tr & crate::triggers::GPUPROF != 0 && gp.exists()) {
                 self.be.gpu_prof_start();
                 self.gpuprof = true;
                 self.frec_window = arm.start;
             }
             // `<shot>.texcheck`: the texture contents against title memory now (`texcheck`).
             let tc = base.with_extension("texcheck");
-            if tr & crate::triggers::TEXCHECK != 0 {
+            if tr & crate::triggers::TEXCHECK != 0 && tc.exists() {
                 let dir = base.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
                 for line in self.be.tex_check(&dir) {
                     (self.log)(&line);
@@ -173,7 +175,7 @@ impl Live {
                 }
                 self.be.debug_ops(false);
                 let _ = std::fs::remove_file(&flag);
-            } else if tr & crate::triggers::TRACE != 0 {
+            } else if tr & crate::triggers::TRACE != 0 && flag.exists() {
                 self.trace = std::fs::File::create(base.with_extension("trace.txt")).ok();
                 self.be.debug_ops(true);
                 if let Some(t) = self.trace.as_mut() {
@@ -196,7 +198,7 @@ impl Live {
             (self.log)(&l);
         }
         // `<shot>.probe`: one frame's pixel history (pixprobe.rs), in per-op mode.
-        if tr & crate::triggers::PROBE != 0 && let Some(base) = crate::envc!("VKB_LIVE_SHOT").ok().map(std::ffi::OsStr::new).map(std::path::PathBuf::from) {
+        if (tr & crate::triggers::PROBE != 0 || self.be.probe.is_some()) && let Some(base) = crate::envc!("VKB_LIVE_SHOT").ok().map(std::ffi::OsStr::new).map(std::path::PathBuf::from) {
             match self.be.probe_at_present(&base, &mut |l| (self.log)(l)) {
                 Some(true) => self.be.debug_ops(true),
                 Some(false) if self.trace.is_none() => self.be.debug_ops(false),
