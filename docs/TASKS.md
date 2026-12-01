@@ -290,6 +290,12 @@ to translate or compile new shaders are exempt and reported separately.
   growing (quiet in the window, 56,567 total). Still growing: `refill put off: none of its memory is mapped`
   (+2,047 a window) and `title memory partly unmapped` (+2,155): textures whose title memory the title streamed out,
   kept at their last fill or zero. That is the next part for 8 GB. #106 not rechecked yet.
+  **Rechecked on: d1d6f39 (#103, RX 6650 XT, 150 s in):** refusals still quiet (48,210 total); `refill put off`
+  +3,644 and `partly unmapped` +3,855 a window. VRAM 9,801/8,176 MB, GTT 12,414/13,674 MB (use/budget). The renderer
+  waited 7.0 s of the 150 s at presents for deferred remaps (2,491 released, 17.9 ms each, longest 220 ms), and
+  umem's mapping locks took 290 ms a 1.2 s window across threads (`umem/src/mapping.rs:261` 167 ms). The player saw
+  fps drop from ~7 to ~5. That is a single look, inside the 4.2-7.5 fps spread of the 1325b2f run's own windows, so
+  not shown to be a regression yet. #110 (one xmem view per page, more mappings) is the change in between to A/B.
 - **Start:** `greenfield/vkback/src/slotwrite.rs` ("texture refused (VRAM budget)"), `greenfield/vkback/src/residency.rs`,
   `greenfield/vkback/src/arena.rs`; "Memory placement: VRAM vs GTT" above.
 
