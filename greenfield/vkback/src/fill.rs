@@ -676,7 +676,9 @@ impl VulkanBackend {
     pub(crate) fn record_fill_phases_now(&mut self, work: &[FillWork]) -> Result<(), String> {
         self.record_setup(|_, _| {})?;
         let Some(cb) = self.setup else { return Err("no setup command buffer".into()) };
+        self.mark(cb, "other (texture refresh start)");
         self.record_fill_phases(cb, work);
+        self.mark(cb, "op: texture refresh");
         Ok(())
     }
 
