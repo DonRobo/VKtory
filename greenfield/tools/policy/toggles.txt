@@ -56,7 +56,6 @@ VKB_PREAPPLY           debug  vk-replay
 VKB_PRESENT_CALL       ab     present target from Present, not from the barrier hint
 VKB_PROBE              debug  vk-replay
 VKB_PTRACE_ANY         debug  prctl(PR_SET_PTRACER_ANY) for eu-stack
-VKB_REFRESH_MB         tune
 VKB_REFRESH_MS         tune
 VKB_ROOT_VRAM          ab     t254/scratch in BAR VRAM (replay: no difference, one run)
 VKB_RTCHECK            path   structure check: builder stages, header changes, bad instances per frame, to this file (rtcheck.rs, struct-writer)
@@ -76,7 +75,6 @@ UMEM_STRICT            debug  1 = umem takes no shortcut that hides GPU faults: 
 VKB_FAULT_SITES        debug  time and fault counts of the renderer's reads of its own memory (selfread.rs)
 VKB_TEXTURE_SWEEP      ab     texture sweep (texture code)
 VKB_TEX_LAZY           ab     vk-replay
-VKB_TEX_POLL           ab     texture polling (texture code)
 VKB_TITLE_KIND         ab     title memory kind in the replay (+11% in GTT, one run)
 VKB_TRACE              debug
 VKB_TRANSLATE_DIR      path

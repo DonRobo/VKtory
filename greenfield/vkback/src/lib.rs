@@ -517,12 +517,10 @@ pub struct VulkanBackend {
     tex_keys: BTreeMap<u64, (frame::texture::TexKey, u64)>,
     /// Live: the description of each GPU-filled texture, kept for its refills.
     fill_info: HashMap<u64, std::sync::Arc<frame::texture::TextureInfo>>,
-    refresh_at: u64,
     pub refreshed: (u64, u64),
     /// Live: the textures filled from title memory that the PE side's write reports mark dirty
     /// (`texwatch`); only those are filled again (`VKB_TEX_POLL=1`: the old turns at presents).
     pub texw: texwatch::TexWatch,
-    tex_poll: bool,
     /// Live: image clears, uploads and GPU fills, recorded here instead of a submit and an idle
     /// wait each; submitted ahead of the next batch (`flush_setup`, `submit`).
     setup: Option<vk::CommandBuffer>,
@@ -872,9 +870,7 @@ impl VulkanBackend {
                 live: false,
                 tex_keys: BTreeMap::new(),
                 fill_info: HashMap::new(),
-                refresh_at: 0,
                 texw: Default::default(),
-                tex_poll: crate::envc!("VKB_TEX_POLL").is_ok_and(|v| v == "1"),
                 setup: None,
                 setup_ops: 0,
                 setup_temps: vec![],
