@@ -26,6 +26,7 @@ pub mod shader;
 pub mod viewdesc;
 pub mod live;
 pub mod switches;
+mod triggers;
 mod remade;
 mod selfread;
 pub mod present;
