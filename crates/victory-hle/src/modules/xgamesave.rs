@@ -24,10 +24,12 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Test hook: make `hard_link` fail on this thread, so the copy fallback runs on any filesystem
-/// (NTFS's 1024-link limit is only one way to reach that failure). Per thread: tests run in parallel.
 #[cfg(test)]
-thread_local!(static FAIL_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+thread_local! {
+    /// Test hook: make `hard_link` fail on this thread, so the copy fallback runs on any filesystem
+    /// (NTFS's 1024-link limit is only one way to reach that failure). Per thread: tests run in parallel.
+    static FAIL_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// `std::fs::hard_link`, except where a test made it fail (`FAIL_LINK`).
 fn hard_link(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
