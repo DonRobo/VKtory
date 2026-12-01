@@ -33,7 +33,8 @@ impl Targets {
         *self.ids.entry(id).or_insert(0) += 1;
         self.own.entry(id).or_insert(address);
         if let Some(old) = self.at.insert(address, id) {
-            self.displaced += 1;
+            // The same texture named at its address again displaces nothing.
+            self.displaced += u64::from(old != id);
             if let Some(n) = self.ids.get_mut(&old) {
                 *n -= 1;
                 if *n == 0 {
@@ -112,6 +113,16 @@ mod tests {
         assert_eq!((t.bound_in(1), t.bound_in(2)), (Some(7), None));
         t.remove(1);
         assert_eq!(t.bound_in(1), None);
+    }
+
+    #[test]
+    fn only_another_texture_at_the_address_counts_as_displaced() {
+        let mut t = Targets::default();
+        t.insert(0x1000, 1);
+        t.insert(0x1000, 1);
+        assert_eq!(t.displaced(), 0);
+        t.insert(0x1000, 2);
+        assert_eq!(t.displaced(), 1);
     }
 
     #[test]
