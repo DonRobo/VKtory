@@ -258,15 +258,6 @@ pub struct ListStatus {
     pub issues: BTreeMap<String, u64>,
 }
 
-/// The early returns of `make_linear_in_place`, in counter order. A device limit and a choice of ours
-/// both show up here; the names say what happened, not who is to blame (TASKS "count the reasons").
-pub const LINEAR_SKIP_REASONS: [&str; 18] = [
-    "not 2D", "render target", "MSAA", "array", "mips", "format unmapped", "depth or BC format",
-    "no texture info", "source not title memory", "info tiling/mips/layers", "title bytes short",
-    "no umem memory", "format features", "external query", "layout or memory", "create image failed",
-    "bind failed", "barrier failed",
-];
-
 pub struct VulkanBackend {
     /// What the list being recorded owns (listrec.rs), reset at every `begin_list`.
     rec: listrec::ListRec,
@@ -541,11 +532,7 @@ pub struct VulkanBackend {
     inflight_temps: Vec<(u64, Vec<Buf>)>,
     /// Live: textures by console tiling (linear, swizzled, XOR host-rendered, other, XOR from title memory) at creation.
     pub tex_tiling: [u64; 5],
-    pub tex_in_place: u64,
-    /// Why an attempt to bind a console-linear texture in place took a copying image instead. One
-    /// counter per early return in `imgmake.rs::make_linear_in_place`, counted per attempt (the same
-    /// texture can be attempted more than once), shown with the tiling counts (rule 32).
-    pub linear_skips: [u64; LINEAR_SKIP_REASONS.len()],
+    pub(crate) tex_in_place: imgmake::InPlace,
     /// The pipeline cache (saved under ~/.cache/victory/vkback, `pipejob`), and when it was last
     /// saved with how many pipelines built then.
     pcache: vk::PipelineCache,
@@ -885,8 +872,7 @@ impl VulkanBackend {
                 setup_bytes: 0,
                 inflight_temps: vec![],
                 tex_tiling: [0; 5],
-                tex_in_place: 0,
-                linear_skips: [0; LINEAR_SKIP_REASONS.len()],
+                tex_in_place: Default::default(),
                 pcache: vk::PipelineCache::null(),
                 pcache_path: None,
                 pcache_off: None,

@@ -3,6 +3,24 @@
 
 use crate::*;
 
+/// The early returns of `make_linear_in_place`, in counter order. A device limit and a choice of ours
+/// both show up here; the names say what happened, not who is to blame (TASKS "count the reasons").
+pub(crate) const LINEAR_SKIP_REASONS: [&str; 18] = [
+    "not 2D", "render target", "MSAA", "array", "mips", "format unmapped", "depth or BC format",
+    "no texture info", "source not title memory", "info tiling/mips/layers", "title bytes short",
+    "no umem memory", "format features", "external query", "layout or memory", "create image failed",
+    "bind failed", "barrier failed",
+];
+
+/// Linear textures bound in place (`made`) and why the other attempts took a copying image instead: one counter
+/// per early return of `make_linear_in_place`, counted per attempt (the same texture can be attempted more than
+/// once), shown with the tiling counts (rule 32).
+#[derive(Default)]
+pub(crate) struct InPlace {
+    pub(crate) made: u64,
+    pub(crate) skips: [u64; LINEAR_SKIP_REASONS.len()],
+}
+
 impl VulkanBackend {
     pub(crate) fn make_image(&mut self, desc: &ResourceDesc, id: u64, key: Option<frame::texture::TexKey>) -> Result<Img, String> {
         // Past the VRAM line, a texture filled from title memory goes to GTT (`texture_place`, srclife.rs); taken here
@@ -13,7 +31,7 @@ impl VulkanBackend {
             let made = self.make_linear_in_place(desc, k)?;
             self.pf("img:  linear in place (try)", t0);
             if let Some(img) = made {
-                self.tex_in_place += 1; self.arena.made(img.image, self.serial);
+                self.tex_in_place.made += 1; self.arena.made(img.image, self.serial);
                 return Ok(img);
             }
         }
@@ -162,33 +180,33 @@ impl VulkanBackend {
     pub(crate) fn make_linear_in_place(&mut self, desc: &ResourceDesc, k: frame::texture::TexKey) -> Result<Option<Img>, String> {
         const TARGET: u32 = 1 | 2;
         const UNORDERED: u32 = 4;
-        if desc.dimension != 3 { self.linear_skips[0] += 1; return Ok(None); }
-        if desc.flags & TARGET != 0 { self.linear_skips[1] += 1; return Ok(None); }
-        if desc.samples > 1 { self.linear_skips[2] += 1; return Ok(None); }
-        if desc.depth_or_array > 1 { self.linear_skips[3] += 1; return Ok(None); }
-        if desc.mip_levels() > 1 { self.linear_skips[4] += 1; return Ok(None); }
+        if desc.dimension != 3 { self.tex_in_place.skips[0] += 1; return Ok(None); }
+        if desc.flags & TARGET != 0 { self.tex_in_place.skips[1] += 1; return Ok(None); }
+        if desc.samples > 1 { self.tex_in_place.skips[2] += 1; return Ok(None); }
+        if desc.depth_or_array > 1 { self.tex_in_place.skips[3] += 1; return Ok(None); }
+        if desc.mip_levels() > 1 { self.tex_in_place.skips[4] += 1; return Ok(None); }
         let uav = desc.flags & UNORDERED != 0;
-        let Some((fmt, bpp)) = fmt::dxgi(desc.format, false) else { self.linear_skips[5] += 1; return Ok(None) };
+        let Some((fmt, bpp)) = fmt::dxgi(desc.format, false) else { self.tex_in_place.skips[5] += 1; return Ok(None) };
         if fmt::is_depth(fmt) || fmt::is_bc(fmt) {
-            self.linear_skips[6] += 1;
+            self.tex_in_place.skips[6] += 1;
             return Ok(None);
         }
-        let Some(info) = self.tex.as_mut().and_then(|p| p(&k)).map(|(i, _)| i) else { self.linear_skips[7] += 1; return Ok(None) };
-        let frame::texture::Source::TitleMemory { address, tiled_bytes } = info.source else { self.linear_skips[8] += 1; return Ok(None) };
+        let Some(info) = self.tex.as_mut().and_then(|p| p(&k)).map(|(i, _)| i) else { self.tex_in_place.skips[7] += 1; return Ok(None) };
+        let frame::texture::Source::TitleMemory { address, tiled_bytes } = info.source else { self.tex_in_place.skips[8] += 1; return Ok(None) };
         if info.tiling != frame::texture::Tiling::Linear || info.mips != 1 || info.layers != 1 {
-            self.linear_skips[9] += 1;
+            self.tex_in_place.skips[9] += 1;
             return Ok(None);
         }
         let (w, h) = (desc.width as u32, desc.height.max(1));
         let pitch = (u64::from(w) * u64::from(bpp)).next_multiple_of(256);
         if tiled_bytes < pitch * u64::from(h) {
-            self.linear_skips[10] += 1;
+            self.tex_in_place.skips[10] += 1;
             return Ok(None);
         }
-        let Some((mem, off, remaining, ty)) = self.tm.as_ref().and_then(|t| t.m.memory_of(address as usize)) else { self.linear_skips[11] += 1; return Ok(None) };
+        let Some((mem, off, remaining, ty)) = self.tm.as_ref().and_then(|t| t.m.memory_of(address as usize)) else { self.tex_in_place.skips[11] += 1; return Ok(None) };
         let feats = unsafe { self.d.instance.get_physical_device_format_properties(self.d.phys, fmt) }.linear_tiling_features;
         if !feats.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE) || (uav && !feats.contains(vk::FormatFeatureFlags::STORAGE_IMAGE)) {
-            self.linear_skips[12] += 1;
+            self.tex_in_place.skips[12] += 1;
             return Ok(None);
         }
         // Unordered views store to it; ClearUnorderedAccessView clears it as a transfer. A host.bin
@@ -212,7 +230,7 @@ impl VulkanBackend {
         let ext_ok = unsafe { self.d.instance.get_physical_device_image_format_properties2(self.d.phys, &fmt_info, &mut props) }.is_ok()
             && ext_props.external_memory_properties.compatible_handle_types.contains(umem::EXPORT);
         if !ext_ok {
-            self.linear_skips[13] += 1;
+            self.tex_in_place.skips[13] += 1;
             self.note("linear texture not in place: the driver offers no image of the exported handle type", || format!("{w}x{h} fmt {fmt:?}"));
             return Ok(None);
         }
@@ -231,18 +249,18 @@ impl VulkanBackend {
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut ext_mem);
         unsafe {
-            let Ok(image) = self.d.dev.create_image(&ci, None) else { self.linear_skips[15] += 1; return Ok(None) };
+            let Ok(image) = self.d.dev.create_image(&ci, None) else { self.tex_in_place.skips[15] += 1; return Ok(None) };
             let layout = self.d.dev.get_image_subresource_layout(image, vk::ImageSubresource { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: 0, array_layer: 0 });
             let req = self.d.dev.get_image_memory_requirements(image);
             let fits = layout.offset == 0 && layout.row_pitch == pitch && req.memory_type_bits & (1 << ty) != 0 && off % req.alignment.max(1) == 0 && req.size <= remaining;
             if !fits {
-                self.linear_skips[14] += 1;
+                self.tex_in_place.skips[14] += 1;
                 self.note("linear texture not in place (layout or memory does not fit)", || format!("{w}x{h} fmt {} pitch {pitch} driver {} off {off:#x} align {:#x} size {}/{remaining}", desc.format, layout.row_pitch, req.alignment, req.size));
                 self.d.dev.destroy_image(image, None);
                 return Ok(None);
             }
             if self.d.dev.bind_image_memory(image, mem, off).is_err() {
-                self.linear_skips[16] += 1;
+                self.tex_in_place.skips[16] += 1;
                 self.d.dev.destroy_image(image, None);
                 return Ok(None);
             }
@@ -262,7 +280,7 @@ impl VulkanBackend {
                 d.dev.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::TOP_OF_PIPE, vk::PipelineStageFlags::ALL_COMMANDS, vk::DependencyFlags::empty(), &[], &[], &[b]);
             });
             if let Err(e) = barrier {
-                self.linear_skips[17] += 1;
+                self.tex_in_place.skips[17] += 1;
                 return Err(e);
             }
             self.count_tiling(&info);
@@ -273,7 +291,7 @@ impl VulkanBackend {
 
     /// The non-zero early-return counts, for the stats line next to `tiling: linear` (rule 32).
     pub(crate) fn linear_skip_report(&self) -> String {
-        LINEAR_SKIP_REASONS.iter().zip(self.linear_skips).filter(|(_, n)| *n != 0)
+        LINEAR_SKIP_REASONS.iter().zip(self.tex_in_place.skips).filter(|(_, n)| *n != 0)
             .map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", ")
     }
 }
