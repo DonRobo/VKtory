@@ -132,7 +132,10 @@ to translate or compile new shaders are exempt and reported separately.
   **PR #116 (merged):** resolving borrows the table (`ViewTable::resolve_ref`, no `View` clones or `Vec`s), one
   cache lookup per slot (`Paged::slot_mut`), and the resource description parsed once: `slot_reads at Execute`
   8.64 -> 7.91 ms a frame and renderer CPU -1.2 ms a frame (A/B/B/A, RX 9070 XT). The "not a view" re-resolves
-  are still open.
+  are still open. **Streaming (Seen on: presentwait b1, boat start 300 s):** index slots at Execute 6.4 s and slot
+  reads in lists 1.7 s of the frames over 50 ms. **Fix shape:** keep every slot's resolution, "not a view" included,
+  until the title writes the slot (the heap sync and slot writes already say which slots changed), so an unchanged
+  slot costs a lookup, not a resolve; same cache for the slot reads in lists.
 - **Start:** `greenfield/vkback/src/live/slots.rs`, `greenfield/vkback/src/slotcache.rs`,
   `greenfield/vkback/src/slotwrite.rs`; `docs/learnings/prison30.md`, `docs/learnings/cpu-perf-1.md`.
 
@@ -158,9 +161,29 @@ to translate or compile new shaders are exempt and reported separately.
 - **Goal:** bound texture refills so a faster title does not mean more refill work.
 - **Known:** refill "fill prepare" took 75-84 ms in burst frames of the boat run and ~10 s over all slow frames;
   ~150 textures and 10-13 MB are refilled a present in the prison cell. Refills grew 3-10x whenever the title
-  delivered frames faster.
+  delivered frames faster. Part of the 11.0 s "texture fill prepare" in the boat start's frames over 50 ms
+  (presentwait b1) is refills; see also "Texture fills on the GPU".
 - **Start:** `greenfield/vkback/src/fill.rs`, `greenfield/vkback/src/refresh.rs`,
   `greenfield/vkback/src/texwatch.rs`; `docs/learnings/cpu-perf-1.md` ("The refill loop").
+
+### Texture fills on the GPU
+- **Goal:** filling a texture from title memory costs the renderer thread no more than recording a dispatch.
+- **Known (Seen on: presentwait b1, d7e770388, RX 9070 XT, boat start 300 s):** in frames over 50 ms, "texture fill
+  prepare" took 11.0 s of the renderer's 46.7 s busy time, the largest single item of the streaming stutter. Today
+  the renderer thread prepares each fill on the CPU (detile, byte runs, staging) before the GPU copies it.
+- **Idea:** the title's pages are GPU-visible through umem, so a compute shader can detile straight from title
+  memory into the image; the CPU only records it. Builds on the console layouts in `frame::texture` (`tiling`); see
+  also "Tiled textures without a copy" (no image at all) and "Texture refill loop" (fewer fills).
+- **Start:** `greenfield/vkback/src/fill.rs`, `greenfield/frame/src/texture.rs`, `tools/frec/frames.py` (fill labels).
+
+### Placed image creation in the streaming phase
+- **Goal:** creating the title's placed textures during streaming costs the renderer thread no frame time.
+- **Known (Seen on: presentwait b1, boat start 300 s):** placed image creation and `refresh_dirty` are among the top
+  labels of the frames over 50 ms. Earlier work (image-create, 74614e012) cut the cost per image to ~48 us and
+  creation per 45 s stream-in by 62 %; 700-1,250 new images can still come in one Execute.
+- **Idea:** reuse images of the same description and size instead of creating new ones; create the rest on a
+  helper thread ahead of the Execute that needs them (the slot stays as it is meanwhile, counted).
+- **Start:** `greenfield/vkback/src/imgmake.rs`, `arena.rs`, `slotwrite.rs`; `docs/learnings/stream-spikes.md`.
 
 ### GPU time: ray tracing and GI compute
 - **Goal:** GPU time per present well under 33 ms (prison cell now ~35 ms, boat ~30 ms).
@@ -993,6 +1016,26 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
+### The bind log write under its lock stalls every thread for seconds
+- **Goal:** writing the bind log (`UMEM_BINDLOG`) never blocks a thread that logs a bind; a slow disk costs log
+  lines (dropped and counted), never frames.
+- **Known (Seen on: the presentwait measurement build, greenfield/main + counters, RX 9070 XT, boat start 300 s;
+  run <scratch>/presentwait/runs/m-boat, lat.txt):** once, at present ~846, one Execute took 11,380 ms, 11,374 ms of
+  it in "slot_reads at Execute (index slots)". It overlapped remap 715154 on the streaming queue: taken 56 us after
+  its release, done 11.4 s later, at the same moment the renderer went on ("page-mapping copy 715154 ... not done after
+  5 s", given up 1, longest remap 11,395 ms). So the two most likely blocked each other (umem's locks or a bind flush);
+  not seen in the earlier 300 s boat runs (long-main, long-c).
+  **Second occurrence (presentwait b1, d7e770388, boat 300 s, world 142 s):** one Execute took 2,291 ms (renderer CPU
+  29.7 ms of it: blocked, not busy), the descriptor helper ("aside") 2,299 ms at the same time, no remap in flight.
+  **Cause, from the stats line of both runs:** "lock waits of the renderer: umem/src/bindlog.rs:46" 11,340.7 ms
+  (m-boat) and 2,290.2 ms (b1), with "bind flush: bind log write 2299.3 ms" and a system IO stall (PSI IO 1,133 ms in
+  b1's window; m-boat's window had heavy swapping, IO 2,136 s system-wide). `bindlog::line` writes the 64 KiB buffer
+  to `binds.txt` under the log's lock, so a slow disk write blocks every thread that logs a bind: the renderer, the
+  descriptor helper and the remapper's bind flush. Rule 31 (no run IO on a hot thread); the class is queue row 0t
+  (async-writes). Not remaps waiting on slot reads: the remap in m-boat waited on the same lock.
+- **Start:** `greenfield/umem/src/bindlog.rs` `line`/flush: hand the buffer to a writer thread, drop and count on
+  overflow (rule 31); `UMEM_BINDLOG` is set in every verify run (`<scratch>/verify/inner.sh`).
+
 ### Reads of pages while their remap is under way
 - **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
   queues' work stay allowed (the console does not order them against it either).
@@ -1059,6 +1102,20 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   uncounted.
 - **Start:** count both in the stats line; a write-here/read-there probe on those pairs (does the title read across
   them?). Fixed for good by "Render targets bound in place over their title memory".
+
+### A character's clothing does not render in a cutscene
+- **Goal:** every part of a character renders, as on the console.
+- **Known (Seen on: the presentwait branch d7e770388 (greenfield/main + the present change), RX 9070 XT, boat start,
+  the cutscene on the boat, ~160 s after the renderer started; F9 marks 1 and 2, <scratch>/presentwait/runs/b2, kept
+  local):** one character shows head, arms and legs, but his clothing (shirt and shorts) is missing: the background
+  shows where the body should be. The other character in the same frame renders fully. It stays like that for the
+  rest of the cutscene (not a one-frame drop), so something that is missing stays missing: a draw never made or
+  always skipped, geometry or a resource that never arrives. The maintainer has seen it before now and then, so it
+  is intermittent between runs. Draws dropped while their pipeline is made: 0 in that run. Not yet rechecked on
+  main (rule 37).
+- **Start:** the F9 mark's stats window in b2's vk.log (draws skipped and why, null slots that stay null, texture
+  or buffer refusals, streaming counters around world ~160 s); which draws make that character's clothing (a mark
+  with a draw list, or the flickercap tool's draw logging) and whether they are issued at all.
 
 ### Linear textures not bound in place: count the reasons
 - **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one

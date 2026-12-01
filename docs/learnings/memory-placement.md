@@ -393,3 +393,18 @@ write-combined space go to VRAM. `UMEM_PLACE`, `UMEM_VRAM_MAX_MB`, `VICTORY_UMEM
   needs UNDEFINED/clear on first use after a switch, as the title does on the console.
 - Census: `UMEM_MEMREPORT` memory line "GPU-written arena images ..." (vkback rtsize.rs, umem census.rs `under`/`pieces`);
   ~1.2 ms per report (median, max 4.9 ms) on the renderer thread.
+
+## Fork hints from issue #17 (VIctory-xmem, a contributor's RX 9070, 2026-12-01): page churn and texture slack
+
+Measured on the xmem fork's D3D12 path, not on greenfield: hints for our placement and arena design, not facts about
+umem/vkback.
+- **"Never CPU-touched" does not mean "won't be touched".** Pages moved to VRAM by its residency went back down
+  because the CPU touched them: prison cell 17-19 % of moved pages in 7 min, open world 55 % (20.2k of 36.5k);
+  very few within 1 s, most after 30 s to a few minutes; the "seen, never touched" source churns as much (10.1k of
+  20.5k). A longer quiet period before moving would catch little. Fps: cell +10 %, open world equal with worse 1 %
+  lows. For our placement (step 4 of the design above): a page's past CPU silence is a weak predictor in streaming
+  scenes; measure churn before moving pages on that basis.
+- **Texture-pool slack:** 64 MiB blocks left ~3.3 GB of slack; 16 MiB blocks + best fit + compaction of sparse blocks
+  (GPU copy, descriptor swap) brought it to ~100 MB in the cell (VRAM peak -1.2 GB, fps unchanged until residency
+  used the room: +6 %), but 1.3 GB while driving (streaming outpaces compaction) and stutter when compaction starts.
+  Our arena: 0.8-1.1 GB free in 32-34 blocks in the boat start (`memory:` line), 256 MiB largest free range.
