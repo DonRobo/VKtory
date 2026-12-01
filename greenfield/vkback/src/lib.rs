@@ -147,20 +147,6 @@ const GPU_UNFILLED: u64 = u64::MAX - 1;
 /// against `emit::VKBACK_RAW_VIEWS` by `t255_tests`).
 pub const RAW_TWIN: u32 = 1 << 21;
 
-/// Slots per resource-descriptor binding (set 0, bindings 0-6) for `heap_slots`: the layout, the null
-/// fill and the slot-range check (desccheck.rs) all read it.
-///
-/// The typed bindings are addressed by the title's slot (`0..heap_slots`); bindings 4/5 also hold
-/// the raw twins at `index + RAW_TWIN`. `VKB_SLOT_CENSUS` on the house scene reaches the last slot
-/// of every binding, so the arrays are sized to exactly those ranges. The old fixed 2^21/2^22
-/// counts declared 20,971,520 descriptors against the device's 8,388,606
-/// (`VkPipelineLayoutCreateInfo-descriptorType-03018` and friends), and the storage-buffer pair
-/// alone was 2 over.
-pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
-    let typed = heap_slots;
-    let twin = typed.saturating_add(RAW_TWIN);
-    [typed, typed, typed, typed, twin, twin, typed]
-}
 const SCRATCH_SLOTS: u64 = 1 << 16;
 /// Rect-list scratch: slots of four vertices of up to 64 words each.
 const RECT_SLOTS: u64 = 4096;
@@ -1118,7 +1104,7 @@ impl VulkanBackend {
     fn queue_desc(&mut self, binding: u32, index: u32, blob: &[u8]) {
         // Past the binding's slots the bytes would land in the next binding or past the buffer:
         // not written, counted (desccheck.rs).
-        if !desccheck::check_slot(binding, index, desc_counts(self.cfg.heap_slots)[binding as usize]) {
+        if !desccheck::check_slot(binding, index, layout::desc_counts(self.cfg.heap_slots)[binding as usize]) {
             return;
         }
         self.aside_mark_desc(binding, index);
@@ -1152,7 +1138,7 @@ impl VulkanBackend {
     /// Every descriptor starts as a null descriptor (robustness2) so a read of a slot the replay never wrote returns 0
     /// instead of faulting the GPU; samplers start as a default sampler.
     fn null_fill(&mut self) -> Result<(), String> {
-        let counts = desc_counts(self.cfg.heap_slots);
+        let counts = layout::desc_counts(self.cfg.heap_slots);
         for (b, &cnt) in counts.iter().enumerate() {
             let blob = if b < 2 { self.img_blob(b as u32, vk::ImageView::null()) } else { self.buf_blob(b as u32, 0, 0, vk::Format::UNDEFINED) };
             self.null_blobs[b] = blob;

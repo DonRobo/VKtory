@@ -571,7 +571,7 @@ impl VulkanBackend {
             ptr: [self.dbuf0.ptr as usize, self.dbuf1.ptr as usize, self.strides.as_ref().map_or(0, |b| b.ptr as usize)],
             boff: std::array::from_fn(|i| self.boff.get(i).copied().unwrap_or(0)),
             dsz: self.dsz,
-            cnt: crate::desc_counts(self.cfg.heap_slots),
+            cnt: crate::layout::desc_counts(self.cfg.heap_slots),
             null: self.null_blobs,
             dbx: self.dbx.clone(),
             lim: [u64::from(l.max_storage_buffer_range), u64::from(l.max_uniform_buffer_range), u64::from(l.max_texel_buffer_elements)],

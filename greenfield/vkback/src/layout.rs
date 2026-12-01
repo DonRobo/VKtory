@@ -14,6 +14,21 @@ pub struct Layout {
     pub pipe: vk::PipelineLayout,
 }
 
+/// Slots per resource-descriptor binding (set 0, bindings 0-6) for `heap_slots`: the layout, the null
+/// fill and the slot-range check (desccheck.rs) all read it.
+///
+/// The typed bindings are addressed by the title's slot (`0..heap_slots`); bindings 4/5 also hold
+/// the raw twins at `index + RAW_TWIN`. `VKB_SLOT_CENSUS` on the house scene reaches the last slot
+/// of every binding, so the arrays are sized to exactly those ranges. The old fixed 2^21/2^22
+/// counts declared 20,971,520 descriptors against the device's 8,388,606
+/// (`VkPipelineLayoutCreateInfo-descriptorType-03018` and friends), and the storage-buffer pair
+/// alone was 2 over.
+pub(crate) fn desc_counts(heap_slots: u32) -> [u32; 7] {
+    let typed = heap_slots;
+    let twin = typed + crate::RAW_TWIN; // heap_slots <= RAW_TWIN (`make`)
+    [typed, typed, typed, typed, twin, twin, typed]
+}
+
 /// The heap's view slots: `VKB_HEAP_SLOTS`, else the title's 1,245,184. The run, vk-replay and
 /// vk-xlcost all read it here, so a tool's layout is the run's.
 pub fn heap_slots() -> Result<u32, String> {
@@ -44,7 +59,7 @@ pub fn make(d: &Dev, heap_slots: u32) -> Result<Layout, String> {
         vk::DescriptorType::STORAGE_BUFFER,
         vk::DescriptorType::UNIFORM_BUFFER,
     ];
-    let counts = crate::desc_counts(heap_slots);
+    let counts = desc_counts(heap_slots);
     let b0: Vec<_> = ty
         .iter()
         .enumerate()
