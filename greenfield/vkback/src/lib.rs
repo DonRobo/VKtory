@@ -3338,7 +3338,6 @@ impl Backend for VulkanBackend {
         // but the title no longer reads a destroyed resource through them (as on D3D12).
         if let Some(img) = self.images.remove(&id) {
             let mut views = self.take_views(img.image);
-            self.tex_in_place.layouts.remove(&img.image);
             let indexed = self.attach_of.remove(&img.image);
             let akeys: Vec<(ViewKey, u32)> = match indexed {
                 Some(k) => k,

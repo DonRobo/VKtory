@@ -167,7 +167,6 @@ impl VulkanBackend {
     /// memory by the slot retries (`slot_retry`); `ensure_image_or` makes it again once its memory is back.
     fn free_gone(&mut self, id: u64) {
         let Some(img) = self.images.remove(&id) else { return };
-        self.tex_in_place.layouts.remove(&img.image);
         let named = self.naming.contains_key(&id);
         if named {
             // The slots that show it (`img_slots` keeps every slot that ever did; `slot_img` says which do now). Their

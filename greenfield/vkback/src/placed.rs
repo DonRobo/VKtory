@@ -198,7 +198,6 @@ impl VulkanBackend {
                     }
                     self.images.remove(&id);
                     let views = self.take_views(img.image);
-                    self.tex_in_place.layouts.remove(&img.image);
                     self.retire_image(img, views, "image replaced by one with more levels while descriptors show it");
                     self.texw.remove(id);
                     self.texw.publish();
