@@ -128,6 +128,8 @@ impl From<String> for ShowError {
 struct Presenter {
     x: &'static xcb::Xcb,
     conn: *mut xcb::Conn,
+    /// The queue presents and blits are submitted on; waited on at teardown instead of the device.
+    queue: vk::Queue,
     /// The game window (Wine's whole window) and our child in it.
     parent: u64,
     child: u32,
@@ -233,6 +235,7 @@ impl Presenter {
             let mut p = Presenter {
                 x,
                 conn,
+                queue: d.queue,
                 parent,
                 child,
                 mapped: true,
@@ -303,9 +306,14 @@ impl Presenter {
         self.settle();
         unsafe {
             // Only at a size change (or a stale swapchain): the old swapchain's images may still be
-            // presented, and without VK_EXT_swapchain_maintenance1 only an idle device says they
-            // are done.
-            let _ = d.dev.device_wait_idle();
+            // presented, and without VK_EXT_swapchain_maintenance1 only an idle queue says they
+            // are done. Wait on our own queue, not the device: umem's bind thread uses the sparse
+            // queue at the same time, and vkDeviceWaitIdle would race it (issue #38).
+            // Under the queue lock: the submission thread submits to this queue too (external sync).
+            {
+                let _q = crate::dev::queue_lock();
+                let _ = d.dev.queue_wait_idle(d.queue);
+            }
             self.free_held();
             // The device is idle: the last blit's copy is done.
             if let Some(t) = self.pending.take() {
@@ -844,8 +852,13 @@ impl Drop for Presenter {
     fn drop(&mut self) {
         self.settle();
         unsafe {
-            // The swapchain's images may still be presented (see `recreate`).
-            let _ = self.dev.device_wait_idle();
+            // The swapchain's images may still be presented (see `recreate`). Our own queue, not
+            // the device: the bind thread owns the sparse queue (issue #38).
+            // Under the queue lock, as in `recreate`.
+            {
+                let _q = crate::dev::queue_lock();
+                let _ = self.dev.queue_wait_idle(self.queue);
+            }
             self.free_held();
             // The device is idle: a recorded copy is done; the ring goes with the presenter (a buffer the
             // writer threads still read is freed when they let go).
