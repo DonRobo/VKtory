@@ -1,3 +1,4 @@
+#![deny(unsafe_op_in_unsafe_fn)]
 //! The Linux (unix) side of the Wine unix library: umem plus its own Vulkan device,
 //! living in the Wine process, and vkback rendering the title's GPU calls live on that same
 //! device (`OP_LIVE_EVENTS`, a renderer thread; see `vkback::live`). A superset of umem-unix:

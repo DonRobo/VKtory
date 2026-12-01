@@ -1,3 +1,4 @@
+#![deny(unsafe_op_in_unsafe_fn)]
 //! The Linux (unix) side of the Wine unix library: umem plus its own Vulkan device,
 //! living in the Wine process. Loaded by the PE side through
 //! `NtQueryVirtualMemory(MemoryWineLoadUnixLibByName)`; Wine looks up the exported table
