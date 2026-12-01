@@ -4,7 +4,7 @@
 use crate::*;
 
 impl VulkanBackend {
-    pub(crate) fn view_for(&mut self, key: ViewKey, depth: bool, _sample: bool) -> Result<vk::ImageView, String> {
+    pub(crate) fn view_for(&mut self, key: ViewKey, depth: bool) -> Result<vk::ImageView, String> {
         if let Some(v) = self.views.get(&key) {
             return Ok(*v);
         }

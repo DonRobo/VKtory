@@ -502,7 +502,7 @@ impl VulkanBackend {
                     return Exit::Final("the device cannot store to the view's format, or the image was made without storage usage (noted in uav_key)");
                 };
                 let ta = crate::tick::Tick::now();
-                let made = self.view_for(key, depth, srv);
+                let made = self.view_for(key, depth);
                 self.pf("be:   view_for (vkCreateImageView on a miss)", ta);
                 made
             }
