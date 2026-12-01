@@ -3180,12 +3180,9 @@ mod tests {
                     // the time; a fault would end the process.
                     unsafe {
                         while !stop.load(Ordering::Relaxed) {
-                            // A remap of the other pages can momentarily show an older value of
-                            // our own counter through this view; what matters here is that the
-                            // thread can keep reading and writing its page without faulting and
-                            // that the value never runs ahead of what it wrote.
-                            let seen = unsafe { (first as *const u64).read_volatile() };
-                            assert!(seen <= n, "the title's counter went backwards: {seen} > {n}");
+                            // Exact: the page is the title's all the time, so it reads back what it
+                            // wrote. An older value is a lost write (TASKS "Failing and flaky tests").
+                            assert_eq!((first as *const u64).read_volatile(), n);
                             n += 1;
                             (first as *mut u64).write_volatile(n);
                         }
