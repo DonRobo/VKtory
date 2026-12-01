@@ -53,15 +53,17 @@ def summarize(run):
     by_cl = collections.defaultdict(float)
     by_fam = collections.defaultdict(float)
     by_pass = collections.defaultdict(lambda: [0.0, collections.defaultdict(float)])
+    by_list = collections.defaultdict(float)
     for f in frames:
         total, sync = 0.0, 0.0
-        for _, _, _, ps, pipe, us in f['ops']:
+        for _, _, lst, ps, pipe, us in f['ops']:
             cl, fam = label(f['pipe'].get(pipe, []), names)
             total += us
             by_cl[cl] += us
             by_fam[fam] += us
             by_pass[ps][0] += us
             by_pass[ps][1][fam] += us
+            by_list[lst] += us
         for line in f.get('classes', []):
             m = re.search(r'gpuprof class sync: .*: ([0-9.]+) ms,', line)
             if m:
@@ -71,16 +73,19 @@ def summarize(run):
     n = len(frames)
     div = lambda d: {k: v / n for k, v in d.items()}
     passes = {k: (v[0] / n, v[1]) for k, v in by_pass.items()}
-    return n, totals, marked, div(by_cl), div(by_fam), passes
+    return n, totals, marked, div(by_cl), div(by_fam), passes, div(by_list)
 
 
 A = summarize(runs[0])
 if len(runs) == 1:
-    n, totals, marked, cls, fam, passes = A
+    n, totals, marked, cls, fam, passes, lists = A
     ordered = sorted(totals)
     print(f'{runs[0]}: {n} profiled frames; op spans {min(totals)/1e3:.2f}-{max(totals)/1e3:.2f} ms, mean {sum(totals)/n/1e3:.2f} ms/frame')
     print(f'  with barriers + descriptor copies: {sum(marked)/n/1e3:.2f} ms/frame')
     print(f'  op-span percentiles: p50 {ordered[len(ordered)//2]/1e3:.2f} ms, p90 {ordered[min(len(ordered)-1, int(len(ordered)*0.9))]/1e3:.2f} ms')
+    print('\nmean ms/frame by title list:')
+    for k, v in sorted(lists.items(), key=lambda x: -x[1])[:top]:
+        print(f'  {v/1e3:7.2f}  list {k}')
     for title, src in [('class', cls), ('family', fam), ('pass', passes)]:
         print(f'\nmean ms/frame by {title}:')
         for k, v in sorted(src.items(), key=lambda x: -(x[1][0] if title == 'pass' else x[1]))[:top]:
@@ -96,7 +101,7 @@ else:
     delta = sum(B[1]) / B[0] - sum(A[1]) / A[0]
     print(f'B-A total: {delta/1e3:+.2f} ms/frame ({100*delta/(sum(A[1])/A[0]):+.1f}%)')
     print(f'B-A with sync: {(sum(B[2])/B[0] - sum(A[2])/A[0])/1e3:+.2f} ms/frame')
-    for i, title in [(3, 'class'), (4, 'family'), (5, 'pass')]:
+    for i, title in [(3, 'class'), (4, 'family'), (5, 'pass'), (6, 'list')]:
         keys = set(A[i]) | set(B[i])
         rows = []
         for k in keys:
@@ -106,5 +111,7 @@ else:
         print(f'\n{title}: largest changes (B-A):')
         if title == 'pass':
             print('  (pass numbers are per-frame: compare only the same scene point)')
+        if title == 'list':
+            print('  (title list ids are per-run addresses: compare counts/patterns, not ids)')
         for d, k, a, b in sorted(rows, key=lambda x: -abs(x[0]))[:top]:
             print(f'  {d/1e3:+7.2f} ms  A {a/1e3:6.2f}  B {b/1e3:6.2f}  {k}')
