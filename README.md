@@ -138,9 +138,7 @@ be derived and are not ours to ship, so they are not in this repository. Point
 
 Without the tables the failure is not only loud: BCPack-compressed textures (character skin/hair
 among them) sample black, and the title treats a failed streamed decode as fatal, so moving the
-camera into newly streamed content can end the run. Supplying a tables file fixes both. The tables
-are format constants, not game data; clean-room BCPack decoders publish them in exactly the layout
-`Tables::parse` reads, so a file from one of those can be used as-is.
+camera into newly streamed content can end the run. Supplying a tables file fixes both.
 
 ## Running
 
