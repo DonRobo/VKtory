@@ -114,7 +114,11 @@ pub fn sampler(d: &Dev, q: Option<&SamplerDesc>) -> Result<vk::Sampler, String> 
         2 => vk::SamplerAddressMode::MIRRORED_REPEAT,
         4 => vk::SamplerAddressMode::CLAMP_TO_BORDER,
         5 => vk::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE,
-        _ => vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        3 => vk::SamplerAddressMode::CLAMP_TO_EDGE,
+        _ => {
+            umem::loud::fail("sampler address mode outside D3D12's set (CLAMP assumed)", || format!("vkback: D3D12_TEXTURE_ADDRESS_MODE {a}"));
+            vk::SamplerAddressMode::CLAMP_TO_EDGE
+        },
     };
     let f = q.filter;
     // D3D12_FILTER_ANISOTROPIC (0x55) and MIN_MAG_ANISOTROPIC_MIP_POINT (0x54), with their
