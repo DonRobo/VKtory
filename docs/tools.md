@@ -358,6 +358,13 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
 
 ## Performance
 
+### Save points
+- `tools/save.sh backup|restore|add|list`: named copies of the title's save folder in the prefix
+  (`VKTORY_PREFIX`), kept under `VKTORY_DATA/saves-backup/`. `add <name> <zip-or-dir>` stores a save without
+  touching the current one. `play.sh` with `VKTORY_SAVE=<name>` restores that copy for one run and puts the
+  saves from before back when the run ends (a killed run leaves them as `before-run-<run>`), so a scene starts
+  from the same point every time.
+
 ### Frame flight recorder: every frame of a run, the slow ones explained (frec + frames.py, boat30, boat30-2)
 - **Answers:** which frames of a run are over 33.3 ms (over ALL frames of the world window, not a steady state),
   and for each slow frame what took its time: renderer busy and CPU, renderer profile labels by group (pipeline,

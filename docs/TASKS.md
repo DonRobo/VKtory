@@ -476,8 +476,9 @@ to translate or compile new shaders are exempt and reported separately.
 ### CopyResource onto itself
 - **Goal:** find out why the title calls CopyResource with the same resource as source and destination
   (D3D12 requires two different resources; vkback skips it, the console's result, and reports it loudly:
-  "CopyResource onto itself").
-- **Known:** seen in a contributor's validation run (`VUID-vkCmdCopyImage-pRegions-00124` before PR #24), not yet
+  "CopyResource onto itself (skipped: the result is unchanged bytes)").
+- **Known:** seen in a contributor's validation run (`VUID-vkCmdCopyImage-pRegions-00124` before PR #24), and in
+  player runs on the RX 6650 XT (issue #103 on d1d6f39: 19 in 150 s; issue #75 on a2a073a, Series X: 14), not yet
   in ours. The picture does not depend on it: the bytes stay as they were.
 - **First:** check our side before calling it a title bug: the HLE decoding of the console call's arguments (which
   registers or stack slots hold destination and source; does the console form take extra arguments?) and that both
@@ -828,7 +829,8 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   a measure mode (no shots, build lock held, fixed world window), warm caches, shot points.
 - **Known:** the first version builds everything into one folder and starts a manual run with the standard
   switch set. The measurement helpers `greenfield/tools/frec/` (flight recorder reader, samplers) and
-  `greenfield/tools/gpuprof/` are in the repo; scene starts, the picture gate and the measurement harness are not.
+  `greenfield/tools/gpuprof/` are in the repo. Scene starts from a save: `tools/save.sh` and `play.sh`
+  `VKTORY_SAVE=<name>` (#117). The picture gate and the measurement harness are not in the repo yet.
   vkback finds rect-gs next to translate-dir; a translate-dir copied alone brings back a triangle-grid artifact.
 - **Start:** `tools/`, `docs/learnings/running-the-game.md`, `docs/learnings/picture-gate.md`, `docs/tools.md`.
 
@@ -923,20 +925,25 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   present ~920); validation run without new errors; Series X picture gates prison and boat pass.
   **Rechecked on: 1fab7d5 and dfb18d9 (issue #75, RX 6650 XT, Series S): no page fault** over several runs (it
   faulted seconds into loading before). The café cutscene renders black, and one run lost the device to a GPU hang
-  there: "Series S café cutscene: black, and one GPU hang" below. Rechecks still wanted: the RX 9060 XT Series S run
+  there: "Series S: cutscenes render black, and one GPU hang" below. Rechecks still wanted: the RX 9060 XT Series S run
   and a long Series X run. What stays open here is the older one-time fault from before #34.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### Series S café cutscene: black, and one GPU hang
-- **Goal:** the Series S version renders the café cutscene and does not hang the GPU there.
+### Series S: cutscenes render black, and one GPU hang
+- **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
 - **Known (issue #75 comments, Seen on: 1fab7d5 and dfb18d9):** RX 6650 XT (RDNA2, 8 GB), Series S version. The
   café cutscene renders black while audio plays; the pause menu and the skip prompt before it render. Every run
   so far (several, dfb18d9). On 1fab7d5 (first start, 3,336 shaders translated in 71 s) the device was lost at present
   1986 to a GPU hang, not a page fault: kernel `ring gfx_0.0.0 timeout, signaled seq=5993885, emitted seq=5993887`
   (thread `vkback-submit`), ring reset, no `GCVM_L2_PROTECTION_FAULT_STATUS`; vk.log ends with `timeline wait failed`
-  and `DEVICE LOST at present 1986`. A devcoredump exists on that machine. Not known yet: whether the Series X
-  version shows the same scene, whether the hang repeats, and whether black and hang share a cause.
+  and `DEVICE LOST at present 1986`. A devcoredump exists on that machine.
+  **a2a073a (same card):** the Series X version renders the café scene (some textures missing, as in #103); Series S
+  stays black there and in the prison cell, audio playing. F9 at the café start (Series S): in that window the
+  present waited 1,230 ms for the remapper, the submit thread 1,574 ms on umem's bind lock (`umem/src/binds.rs:480`,
+  81 waits) and 1,805 ms in vkQueueSubmit with the bind flush; 11,535 placed images made. So it is the Series S
+  version on this card, not the scene. Not known yet: whether black and hang share a cause, and whether the
+  reference card shows the black scenes (its Series S runs since the #75 fix were 120 s boat and prison starts).
 - **Start:** an F9 mark while it is black (`vkback mark`, the stats window after it); the hang's devcoredump ring
   and IB sections; "Rare device loss on a command buffer page" above for the fault-side tools.
 
@@ -966,8 +973,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `docs/learnings/vram-3.md`.
 
 ### Save calls on the title thread
-- **Goal:** the save submit no longer blocks the title thread (~72 ms per save today); async queue termination and
-  per-callback threads behave as on the console.
+- **Goal:** async queue termination and per-callback threads behave as on the console.
+- **Known:** the save submit runs off the title thread (#118: it blocked ~72 ms per save), one thread per call,
+  applied in call order (`SubmitTurn`).
 - **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xasync.rs`;
   `docs/learnings/save.md`.
 
