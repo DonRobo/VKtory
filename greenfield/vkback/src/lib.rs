@@ -628,8 +628,6 @@ pub struct VulkanBackend {
     since: (vk::PipelineStageFlags2, vk::AccessFlags2),
     /// Ops recorded in the current epoch body.
     body_ops: u32,
-    /// Precise: keep one dynamic-rendering pass across consecutive draws to the same targets (VKB_MERGE_PASS=0 off).
-    merge_pass: bool,
     pass_open: Option<(Vec<TargetRef>, Option<TargetRef>, vk::Extent2D)>,
     bound: (vk::CommandBuffer, [vk::Pipeline; 2], [vk::PipelineLayout; 2]),
     marks_on: bool,
@@ -933,7 +931,6 @@ impl VulkanBackend {
                 narrow: crate::envc!("VKB_NARROW").map_or(true, |v| v != "0"),
                 since: (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
                 body_ops: 0,
-                merge_pass: true,
                 clear_convert: true,
                 pass_open: None,
                 bound: (vk::CommandBuffer::null(), [vk::Pipeline::null(); 2], [vk::PipelineLayout::null(); 2]),
@@ -984,8 +981,7 @@ impl VulkanBackend {
         // Device-local: entries are written in command order through the staging copies (a CPU write would race recorded ops).
         let st = self.d.buffer(SLOT_STRIDES_BYTES, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC, false)?;
         self.one_shot_timed(|cb| unsafe { self.vk.cmd_fill_buffer(cb, st.buf, 0, vk::WHOLE_SIZE, 0) })?;
-        let bar = false;
-        let scratch = if bar { self.d.buffer_bar(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER)? } else { self.d.buffer(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER, true)? };
+        let scratch = self.d.buffer(SCRATCH_SLOTS * 32, vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::INDIRECT_BUFFER, true)?;
         self.scratch = Some(scratch);
         unsafe {
             let code: Vec<u32> = include_bytes!(concat!(env!("OUT_DIR"), "/clamp.spv")).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
@@ -2698,7 +2694,7 @@ impl VulkanBackend {
         if self.watched(id) {
             self.watch_dump(id, words);
         }
-        let keep = self.precise && self.merge_pass && !self.qstats;
+        let keep = self.precise && !self.qstats;
         let merged = keep && self.same_pass() && !(self.rec.topology == 17 && !rect_gs);
         let mut colors = [vk::RenderingAttachmentInfo::default(); 8];
         let (mut ncolors, mut depth_att, mut has_stencil, mut att_layers) = (0usize, None, false, u32::MAX);
