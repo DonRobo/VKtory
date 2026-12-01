@@ -1896,14 +1896,6 @@ impl VulkanBackend {
         }
     }
 
-    /// Diagnostics: zeroes `[addr, addr + len)` of title memory on the GPU, ahead of everything
-    /// recorded after (`VKB_WATCH_ZERO`, at the start of a traced frame).
-    pub fn zero_range(&mut self, addr: u64, len: u64) {
-        let Some(loc) = self.tm.as_ref().and_then(|t| t.locate(addr)) else { return };
-        let n = len.min(loc.remaining) & !3;
-        let _ = self.d.one_shot(|cb| unsafe { self.vk.cmd_fill_buffer(cb, loc.buffer, loc.offset, n, 0) });
-    }
-
     /// After a lost device: frees what recording holds (ended and in-flight command buffers,
     /// setup work and its buffers); nothing runs on this device any more.
     pub fn release_after_loss(&mut self) {

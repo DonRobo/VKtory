@@ -750,7 +750,6 @@ impl Memory {
         let st = crate::lockwait::lock(&self.state).unwrap();
         Stats { lookup_busy: self.lookup.busy_answers(), ..st.stats }
     }
-    pub fn lookup_table(&self) -> &Lookup { &self.lookup }
 
     fn log(&self, s: &str) { (self.cfg.log)(s) }
 
