@@ -534,6 +534,10 @@ pub struct VulkanBackend {
     /// Live: textures by console tiling (linear, swizzled, XOR host-rendered, other, XOR from title memory) at creation.
     pub tex_tiling: [u64; 5],
     pub(crate) tex_in_place: imgmake::InPlace,
+    /// Cached physical page -> GPU-written target id, for the alias cross-read probe.
+    pub(crate) alias_backing: crate::fx::HashMap<u64, u64>,
+    pub(crate) alias_shared_pages: std::collections::HashSet<u64>,
+    pub(crate) alias_cross_reads: std::sync::atomic::AtomicU64,
     /// The pipeline cache (saved under ~/.cache/victory/vkback, `pipejob`), and when it was last
     /// saved with how many pipelines built then.
     pcache: vk::PipelineCache,
@@ -874,6 +878,9 @@ impl VulkanBackend {
                 inflight_temps: vec![],
                 tex_tiling: [0; 5],
                 tex_in_place: Default::default(),
+                alias_backing: crate::fx::HashMap::default(),
+                alias_shared_pages: std::collections::HashSet::new(),
+                alias_cross_reads: std::sync::atomic::AtomicU64::new(0),
                 pcache: vk::PipelineCache::null(),
                 pcache_path: None,
                 pcache_off: None,
