@@ -76,7 +76,7 @@ impl Dev {
             let mut rob2 = vk::PhysicalDeviceRobustness2FeaturesEXT::default();
             let mut mesh = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
             let mut m5f = vk::PhysicalDeviceMaintenance5FeaturesKHR::default();
-            let mut deriv = umem::ComputeShaderDerivativesFeaturesKhr::default();
+            let mut deriv = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
             // Pipeline statistics and the compiled code of a pipeline (the offline cost tool, vk-xlcost):
             // RADV only keeps them for pipelines made with the capture flags, so the other tools pay nothing.
             let mut pexf = vk::PhysicalDevicePipelineExecutablePropertiesFeaturesKHR::default();
