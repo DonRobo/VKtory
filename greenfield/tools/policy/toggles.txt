@@ -32,7 +32,6 @@ VKB_DRY                debug  vk-replay: no GPU work
 VKB_VALDUMP            debug  <pixel hash prefix>[:<w>x<h>]: every 32-bit value of that pixel shader at the probe point's 32x32 texels -> <shot>.valdump.bin (valdump.rs, jar)
 VKB_DXIL_PROBE         path   dxil-probe tool
 VKB_FILL               test   constant ramp into one R32_FLOAT texture
-VKB_GPUCMP             debug  compare a view's bytes as the GPU reads them
 VKB_XOR_DETILE         ab     SW_64KB_R_X textures get addresses (frame tiling.rs); =0 every XOR mode unaddressable
 VKB_LAT                debug  latency trace (lat.rs)
 VKB_FREC_ARM           debug  gpuprof on every frame of a window, slow frames kept (frec.rs)
