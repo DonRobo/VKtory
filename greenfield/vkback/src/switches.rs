@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn toggle_file_lines() {
         // VKB_REC_THREADS: no other unit test reads it.
-        let lines = super::apply("# arm B\nVKB_REC_THREADS=1\n\nVKB_NOPE=1\nVKB_REC_THREADS=3\n", 12.5, 7);
+        let lines = super::apply_lines("# arm B\nVKB_REC_THREADS=1\n\nVKB_NOPE=1\nVKB_REC_THREADS=3\n", 12.5, 7);
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "vkback live: toggle t=12.500 present 7 VKB_REC_THREADS=1 (was 3)");
         assert!(lines[1].contains("refused: VKB_NOPE: not a runtime switch"), "{}", lines[1]);
