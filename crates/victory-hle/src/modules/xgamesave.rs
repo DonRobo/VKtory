@@ -1022,13 +1022,53 @@ extern "system" fn submit_async(_: This, update: *const Update, block: *mut Asyn
         call.end(hr, format_args!("{detail} outcome={:#010x} queue={}", E_INVALIDARG as u32, queue_of(block)));
         return hr;
     };
-    // The title's queue does not need its thread blocked on fsync: run the submit here and
-    // complete the async call when it is done (docs/TASKS.md 'Save calls on the title thread').
+    // The title's thread is not blocked on the writes and fsync: the submit runs on a thread of
+    // `pending_with`, which completes the async call when it is done. Submits apply in the order
+    // the title made them (`SubmitTurn`): each builds on the version before it, so a later one
+    // finishing first would let the earlier one's blobs win.
+    let turn = SubmitTurn::take();
+    let done = savelog::start("SubmitUpdateAsync done");
+    let done_detail = detail.clone();
     let hr = xasync::pending_with(block, (&raw const SUBMIT).cast(), move || {
-        let outcome = u.submit();
+        let outcome = turn.wait_and(|| u.submit());
+        done.end(outcome, format_args!("{done_detail} outcome={:#010x}", outcome as u32));
         if outcome < 0 { Err(outcome) } else { Ok(Vec::new()) }
     });
     call.end(hr, format_args!("{detail} pending queue={}", queue_of(block)))
+}
+
+/// A submit's place in the order the title made the calls: the next submit runs only after
+/// every earlier one finished (successfully or not).
+struct SubmitTurn(u64);
+
+/// (next ticket to hand out, ticket whose turn it is) and the wake-up for the waiting submits.
+static SUBMIT_TURNS: (Mutex<(u64, u64)>, std::sync::Condvar) = (Mutex::new((0, 0)), std::sync::Condvar::new());
+
+impl SubmitTurn {
+    /// On the title's thread, at the call: the next place.
+    fn take() -> SubmitTurn {
+        let mut t = SUBMIT_TURNS.0.lock().unwrap_or_else(|e| e.into_inner());
+        t.0 += 1;
+        SubmitTurn(t.0 - 1)
+    }
+
+    /// Waits for this place, runs `f`, then hands the turn on (also when `f` panics).
+    fn wait_and(self, f: impl FnOnce() -> HRESULT) -> HRESULT {
+        struct Next;
+        impl Drop for Next {
+            fn drop(&mut self) {
+                SUBMIT_TURNS.0.lock().unwrap_or_else(|e| e.into_inner()).1 += 1;
+                SUBMIT_TURNS.1.notify_all();
+            }
+        }
+        let mut t = SUBMIT_TURNS.0.lock().unwrap_or_else(|e| e.into_inner());
+        while t.1 != self.0 {
+            t = SUBMIT_TURNS.1.wait(t).unwrap_or_else(|e| e.into_inner());
+        }
+        drop(t);
+        let _next = Next;
+        f()
+    }
 }
 
 /// An update's container, display name and blob changes, for the save log.
