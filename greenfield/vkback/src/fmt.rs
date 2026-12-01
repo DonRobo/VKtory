@@ -86,7 +86,8 @@ pub fn dxgi(f: u32, depth_ok: bool) -> Option<(F, u32)> {
         91 | 93 => (F::B8G8R8A8_SRGB, 4),
         // X8 forms and the shared typeless name (DXGI 88/90/92/93) name the same Vulkan
         // format as their typed twins; the console keeps X8 in the description. Bytes per
-        // texel come from the console's layout table, not a guess of 4 (115 is 2).
+        // texel as the console's layout table has them (115 is 2; the test
+        // `bytes_per_texel_agree_with_the_console_layout_table` holds every entry to it).
         67 => (F::E5B9G9R9_UFLOAT_PACK32, 4),
         88 | 90 | 92 => (F::B8G8R8A8_UNORM, 4),
         115 => (F::A4R4G4B4_UNORM_PACK16, 2),
@@ -296,6 +297,21 @@ mod tests {
         assert_eq!(view_kind(64), VIEW_INTEGER | VIEW_SIGNED, "R8_SINT");
         assert_eq!(view_kind(10), 0, "R16G16B16A16_FLOAT");
         assert_eq!(view_kind(58), 0, "R16_SNORM");
+    }
+
+    /// The bytes per texel (per block) here are a copy of the console's layout table: held to it for every
+    /// format both know (rule 3). Except the depth-stencil formats: here their bytes are the Vulkan format's
+    /// combined texel (D32S8 8, D16S8 4, the D16S8 stencil view's R8 1), while the console's table gives the
+    /// depth plane alone; plane copies take their sizes from `copysub::plane_texel_bytes`.
+    #[test]
+    fn bytes_per_texel_agree_with_the_console_layout_table() {
+        const DEPTH_STENCIL: [u32; 6] = [19, 20, 21, 22, 118, 120];
+        let mut bad = Vec::new();
+        for f in (1..=120).filter(|f| !DEPTH_STENCIL.contains(f)) {
+            let (Some((v, bytes)), Some(t)) = (dxgi(f, false), frame::tiling::format(f)) else { continue };
+            if bytes != t.bytes { bad.push(format!("DXGI {f} -> {v:?}: {bytes} here, {} in the layout table", t.bytes)); }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]
