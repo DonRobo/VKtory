@@ -36,9 +36,12 @@ export VKTORY_CONSOLE
 D=$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$D"
 if [ -n "${VKTORY_SAVE:-}" ]; then
-    "$(dirname "$0")/save.sh" backup current
-    "$(dirname "$0")/save.sh" restore "$VKTORY_SAVE"
-    trap '"$(dirname "$0")/save.sh" restore current' EXIT
+    # The saves from before go to a copy named after this run, put back when the run ends and then
+    # dropped; a run killed before that leaves the copy (save.sh list) instead of losing the saves.
+    BEFORE=before-run-$(basename "$D")
+    "$VKTORY_ROOT/tools/save.sh" backup "$BEFORE"
+    trap '"$VKTORY_ROOT/tools/save.sh" restore "$BEFORE" && rm -rf "${VKTORY_DATA:?}/saves-backup/$BEFORE"' EXIT
+    "$VKTORY_ROOT/tools/save.sh" restore "$VKTORY_SAVE"
 fi
 printf '%s\n' "$VKTORY_CONSOLE" > "$D/console.txt"
 cat "$B/commit.txt" > "$D/build.txt" 2>/dev/null || true
