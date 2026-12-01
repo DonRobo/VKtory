@@ -112,6 +112,6 @@ else:
         if title == 'pass':
             print('  (pass numbers are per-frame: compare only the same scene point)')
         if title == 'list':
-            print('  (title list ids are per-run addresses: compare counts/patterns, not ids)')
+            print('  (list numbers are the list\'s order in its frame, like pass numbers: compare only the same scene point)')
         for d, k, a, b in sorted(rows, key=lambda x: -abs(x[0]))[:top]:
             print(f'  {d/1e3:+7.2f} ms  A {a/1e3:6.2f}  B {b/1e3:6.2f}  {k}')
