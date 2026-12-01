@@ -1,6 +1,6 @@
 //! The translation pool (live): shader translations and rectangle geometry stages are made on
 //! background threads (translate-dir and dxil-spirv are processes, 0.1-1 s each;
-//! `VKB_TRANSLATE_THREADS`, 4), and what a pipeline still waits for of them.
+//! 4 threads), and what a pipeline still waits for of them.
 //!
 //! **The pool's threads are where the shader databases are read** (shaderdb.rs; hard rule, user
 //! 2026-11-28: no file IO on the renderer). The renderer asks memory (`shader::Mem`) whether a
