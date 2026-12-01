@@ -41,7 +41,6 @@ VKB_LIVE_DIR           path
 VKB_LIVE_LOG           path
 VKB_LIVE_SHOT          debug  screenshots
 VKB_MARKS              ab     per-op GPU timestamps (cost 5-20 ms; off for GPU busy figures)
-VKB_MERGE_PASS         ab     merged render passes (replay: within noise)
 VKB_MSDEBUG            debug  mesh shader debug
 VKB_NARROW             ab     narrow barrier scopes (replay: within noise)
 VKB_NOP_TIMING         debug  vk-replay
@@ -53,12 +52,10 @@ VKB_DBUF0_SENTINEL     debug  1 = keep the old resource descriptor buffer after 
 VKB_REC_THREADS        tune runtime   threads that record taped lists into Vulkan; 1 = every command on the renderer (tape.rs)
 VKB_PIPE_THREADS       tune   pipeline workers during play (default 3; all cores but two while waiting or warming, pipejob.rs)
 VKB_PREAPPLY           debug  vk-replay
-VKB_PRESENT_CALL       ab     present target from Present, not from the barrier hint
 VKB_PROBE              debug  vk-replay
 VKB_PTRACE_ANY         debug  prctl(PR_SET_PTRACER_ANY) for eu-stack
 VKB_REFRESH_MB         tune
 VKB_REFRESH_MS         tune
-VKB_ROOT_VRAM          ab     t254/scratch in BAR VRAM (replay: no difference, one run)
 VKB_RTCHECK            path   structure check: builder stages, header changes, bad instances per frame, to this file (rtcheck.rs, struct-writer)
 VKB_RTCHECK_OPS        debug  <frames>[:<times>]: per-op frames once a structure header is none for two frames (rtcheck.rs)
 VKB_SHADER_STORE       path   shader store folder (default ~/.local/share/victory/shader-store; 0: no recording, no warm-up; shaderstore.rs)
