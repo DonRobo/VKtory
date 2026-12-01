@@ -359,8 +359,7 @@ impl VulkanBackend {
                     self.pf("be:  of which placed image creation (write_view)", t1);
                     match made {
                         Ok(i) => {
-                            self.images.insert(id, i);
-                            self.unnamed.insert(id, (std::time::Instant::now(), self.frame_no));
+                            self.image_made(id, i);
                             let ta = crate::tick::Tick::now();
                             self.supersede_placed(id, address, *r, addr - u64::from(index) * 32);
                             self.pf("be:   placed: supersede_placed", ta);
@@ -629,7 +628,7 @@ impl VulkanBackend {
             *n = n.saturating_sub(1);
             if *n == 0 {
                 self.naming.remove(&old);
-                self.unnamed.insert(old, (std::time::Instant::now(), self.frame_no));
+                self.unnamed_now(old);
             }
         }
         if let Some(id) = new {
@@ -655,7 +654,7 @@ impl VulkanBackend {
                 slots.sort_unstable();
                 slots.dedup();
             }
-            self.unnamed.remove(&id);
+            self.unnamed.remove(id);
         }
     }
 
