@@ -316,10 +316,7 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   integration tests pass.
 
 ## Standalone Vulkan tools (greenfield/tools)
-- `vk-replay <capture> --containers DIR --present N` replays a captured present using the capture's
-  shader containers in `DIR`. `VKB_DRY=1` stops after collecting the present and preparing its shaders.
-- `vk-scopetest`: on-card memory-scope probe (known-wrong). `vk-texdiff`, `vk-restore-test`,
-  `vk-store` *(to complete: question + command each)*.
+- `vk-scopetest`: on-card memory-scope probe (known-wrong). `vk-store` *(to complete: question + command)*.
 
 ### One-mutable-binding descriptor heap probe (vk-mutprobe, 2026-12-01)
 - **Answers:** whether set 0's seven typed bindings can become one `VK_DESCRIPTOR_TYPE_MUTABLE_EXT` binding

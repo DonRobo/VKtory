@@ -12,8 +12,7 @@
 //! 40-byte records (MEMORY events) as it read them, between the slots and the call. Slots read
 //! outside a list call (made by index: at creations and when the heaps catch up before a
 //! submission) go right before the next Execute, the latest words of each slot.
-//! (Captures to a file, `VICTORY_RECORD`, and their replay on the D3D12 path went on 2026-11-29;
-//! vk-replay reads the captures made before.)
+//! (Captures to a file, `VICTORY_RECORD`, and their replay tools are gone.)
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
