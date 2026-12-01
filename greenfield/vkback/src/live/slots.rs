@@ -73,6 +73,9 @@ impl Live {
         let index_slots = self.be.index_slots;
         let (mut hits, mut not_view, mut written) = (0u64, 0u64, 0u64);
         for r in slots {
+            // The descriptor words the GPU reads at this Execute: a remap changing that page is the
+            // own-queue race the map-order counter was missing (PR #128's follow-up).
+            crate::maporder::check(r.addr, 12, crate::maporder::SLOT);
             let known_index = if !tracing && r.addr >= ps && r.addr < pe && (r.addr & 31) == 0 {
                 let index = ((r.addr - ps) >> 5) as u32;
                 if let Some(cached) = self.slot_cache.primary_slot_mut(index)
