@@ -424,7 +424,7 @@ pub struct Workers {
 /// warm-up is starting recorded pipelines, every worker works ([`busy_threads`]: all cores but
 /// two), as the user asked (2026-11-27: the precompile used 3 of 16 cores while the game waited).
 pub fn play_threads() -> usize {
-    crate::envc!("VKB_PIPE_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(3).max(1)
+    3
 }
 
 /// Workers while loading or waiting for pipelines: all cores but two (at least the play count).

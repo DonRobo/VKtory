@@ -46,7 +46,7 @@ impl<'a> Collector<'a> {
             }
             _ => {
                 self.unsized_addresses += 1;
-                self.ranges.push((a, len.max(std::env::var("VKB_WINDOW").ok().and_then(|v| v.parse().ok()).unwrap_or(1 << 20))));
+                self.ranges.push((a, len.max(1 << 20)));
             }
         }
     }

@@ -191,7 +191,7 @@ pub struct Layout {
 /// `SW_64KB_R_X` textures that fill from title memory are right (or that none do).
 pub fn xor_detile() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VKB_XOR_DETILE").map_or(true, |v| v != "0"))
+    true
 }
 
 /// Not proven: vkback assumes a Series X. The PE side picks the console (victory-gpu
