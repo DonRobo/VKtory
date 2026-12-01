@@ -309,7 +309,11 @@ impl Presenter {
             // presented, and without VK_EXT_swapchain_maintenance1 only an idle queue says they
             // are done. Wait on our own queue, not the device: umem's bind thread uses the sparse
             // queue at the same time, and vkDeviceWaitIdle would race it (issue #38).
-            let _ = d.dev.queue_wait_idle(d.queue);
+            // Under the queue lock: the submission thread submits to this queue too (external sync).
+            {
+                let _q = crate::dev::queue_lock();
+                let _ = d.dev.queue_wait_idle(d.queue);
+            }
             self.free_held();
             // The device is idle: the last blit's copy is done.
             if let Some(t) = self.pending.take() {
@@ -850,7 +854,11 @@ impl Drop for Presenter {
         unsafe {
             // The swapchain's images may still be presented (see `recreate`). Our own queue, not
             // the device: the bind thread owns the sparse queue (issue #38).
-            let _ = self.dev.queue_wait_idle(self.queue);
+            // Under the queue lock, as in `recreate`.
+            {
+                let _q = crate::dev::queue_lock();
+                let _ = self.dev.queue_wait_idle(self.queue);
+            }
             self.free_held();
             // The device is idle: a recorded copy is done; the ring goes with the presenter (a buffer the
             // writer threads still read is freed when they let go).

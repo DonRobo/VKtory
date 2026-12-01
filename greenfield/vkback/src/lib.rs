@@ -4152,7 +4152,11 @@ impl Drop for VulkanBackend {
             // Our queue, not the whole device: umem's bind thread owns the sparse queue and
             // vkDeviceWaitIdle would race it (issue #38). umem's own drop waits for its binds
             // before it frees the memory they name.
-            let _ = self.d.dev.queue_wait_idle(self.d.queue);
+            // The queue is the submission thread's too: under its lock, as `dev.rs` waits (external sync).
+            {
+                let _q = crate::dev::queue_lock();
+                let _ = self.d.dev.queue_wait_idle(self.d.queue);
+            }
             self.vk.shutdown();
             for (_, p) in self.built.drain() {
                 self.d.dev.destroy_pipeline(p.pipeline, None);
