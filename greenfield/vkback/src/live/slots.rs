@@ -67,11 +67,11 @@ impl Live {
 
     fn slot_reads_inner(&mut self, slots: &[SlotRead], seq: u64) {
         self.ev_counts[4] += slots.len() as u64;
+        // The descriptor words the GPU reads at this Execute: a remap changing that page is the
+        // own-queue race the map-order counter was missing (PR #128's follow-up). One lock for all.
+        crate::maporder::check_all(slots.iter().map(|r| r.addr), 12, crate::maporder::SLOT);
         let mut written = 0u64;
         for r in slots {
-            // The descriptor words the GPU reads at this Execute: a remap changing that page is the
-            // own-queue race the map-order counter was missing (PR #128's follow-up).
-            crate::maporder::check(r.addr, 12, crate::maporder::SLOT);
             // A read the PE side left out (`VICTORY_VKBACK_DEDUPE=check`, address bit 63): not
             // processed (as with the dedupe on), only checked: it must neither change the slot
             // nor touch a depth twin.

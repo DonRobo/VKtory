@@ -314,6 +314,26 @@ pub fn check(address: u64, len: u64, site: usize) {
     }
 }
 
+/// [`check`] for many reads under one lock (the index slots of an Execute: one lock per slot would
+/// run hundreds of thousands of times a frame while a remap is under way).
+pub fn check_all(addresses: impl Iterator<Item = u64>, len: u64, site: usize) {
+    if AHEAD_PAGES.load(Relaxed) == 0 {
+        return;
+    }
+    let s = lock();
+    let (mut reads, mut pages, mut inflight) = (0u64, 0u64, 0u64);
+    for address in addresses.filter(|&a| a != 0) {
+        let (first, end) = (address / PAGE, (address + len.max(1)).div_ceil(PAGE));
+        let n = s.ahead.range(first..end).count() as u64;
+        reads += u64::from(n > 0);
+        pages += n;
+        inflight += u64::from(s.inflight.range(first..end).next().is_some());
+    }
+    COUNTS[C_READS].fetch_add(reads, Relaxed);
+    COUNTS[C_READ_PAGES].fetch_add(pages, Relaxed);
+    INFLIGHT_READS[site].fetch_add(inflight, Relaxed);
+}
+
 /// The stats line's part.
 pub fn report() -> String {
     let c = |i: usize| COUNTS[i].load(Relaxed);
