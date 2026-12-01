@@ -846,7 +846,7 @@ impl VulkanBackend {
                 lost: false,
                 submits: 0,
                 qpool: vk::QueryPool::null(),
-                qstats: crate::envc!("VKB_STATS").is_ok(),
+                qstats: true,
                 snap: None,
                 written: Default::default(),
                 texback: Default::default(),
@@ -918,7 +918,7 @@ impl VulkanBackend {
                 lat_next: Default::default(),
                 lat_pending: Default::default(),
                 fill_clock: Default::default(),
-                precise: crate::envc!("VKB_SYNC_OPS").is_err() && crate::envc!("VKB_SYNC").map_or(true, |v| v != "global"),
+                precise: crate::envc!("VKB_SYNC_OPS").is_err(),
                 need_barrier: false,
                 after_barrier: false,
                 att_written: HashSet::new(),
@@ -3460,7 +3460,7 @@ impl Backend for VulkanBackend {
         // D3D12 states: these bits are write states; any other non-zero state only reads.
         const WRITES: u32 = 0x4 | 0x8 | 0x10 | 0x100 | 0x400 | 0x1000;
         let read_only = |s: u32| s != 0 && s & WRITES == 0;
-        let skip_rr = crate::envc!("VKB_SYNC").map_or(true, |v| v != "title-all");
+        let skip_rr = true;
         let needed = b.iter().any(|x| match *x {
             // A split barrier's BEGIN_ONLY half needs no synchronisation; its END_ONLY half does.
             B::Transition { flags, .. } if flags & 1 != 0 && skip_rr => false,
