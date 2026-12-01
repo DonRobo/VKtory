@@ -62,8 +62,9 @@ The repository and its issues hold **nothing from the game**. Posts that break t
 - **No screenshots, videos, captures, shader dumps or game files.** Describe what's wrong in words instead:
   "the road surface is black", "headlights light nothing", "the screen flickers black for one frame when
   the camera turns".
-- **No story, character or place names.** Name the scene technically ("the boat start", "the prison cell",
-  "open world, driving") and things by what they are ("a character's hair", "the pause menu's second tab").
+- **No story or plot, and no character names.** Say where you are and what you see in plain words: "the boat
+  start", "the café cutscene", "open world, driving", "a character's face is black", "the pause menu's second
+  tab". Describing a place or a person generically is fine; naming characters or retelling the story is not.
 - Our own log lines, shader hashes and pass names are fine. They're ours, not the game's.
 
 ## Performance reports

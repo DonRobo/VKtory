@@ -48,18 +48,6 @@ use std::sync::Mutex;
 /// Binds queued before a flush is forced (one vkQueueBindSparse carries them all).
 const MAX_PENDING: usize = 1024;
 
-/// `UMEM_BIND_COALESCE` (ab, default on; `0` = off). Owner: streaming-3. Reason: the title unviews an
-/// address and views it again before the next flush, and "a range changed twice in one batch" then
-/// forced a flush of its own: one vkQueueBindSparse per ~75 binds, under the state lock, 744 ms per
-/// 5 s of the lock's hold in the streaming dip (streaming.md, hand-off 3). With it, a pending bind or
-/// unbind of exactly the same range is replaced instead: the GPU never sees the state in between,
-/// since the flush still comes before the next reader submission (`bind_wait`), after the reader work
-/// before it. Off: the earlier flush rule, for the device-loss hunt (devlost-3) should a loss ever
-/// point at binds. Removal: once a loss study no longer needs the old rule, the switch goes and
-/// coalescing stays. Runtime switch (`crate::switches`): read per queued bind, and both rules leave
-/// the queue in a state either rule handles (a flush or a replaced pending bind).
-pub(crate) static COALESCE: crate::switches::Switch = crate::switches::Switch::new("UMEM_BIND_COALESCE", crate::switches::Kind::Flag, 1);
-
 /// `UMEM_BIND_MERGE` (ab, default on; `0` = off). Owner: streaming-4. Reason: RADV's
 /// vkQueueBindSparse costs ~40 us per SparseMemoryBind in the streaming dip, and an unbind that
 /// splits a range costs O(ranges bound in the buffer): 64 x 64 KiB unbinds 73 ms per call against
@@ -175,7 +163,13 @@ impl Order {
         Ok(Order { tl, queued: 0.into(), taken: 0.into(), dirty: false.into(), outbox: Mutex::new(VecDeque::new()), sending: Mutex::new(()), reader: 0.into(), reader_submitted: 0.into(), reader_reserved: 0.into(), sender: Default::default() })
     }
 
-    pub(crate) unsafe fn destroy(&self, device: &ash::Device) { device.destroy_semaphore(self.tl, None); }
+    /// # Safety
+    ///
+    /// `device` must be the one that made `self.tl`, and no queue may still use the semaphore.
+    pub(crate) unsafe fn destroy(&self, device: &ash::Device) {
+        // SAFETY: `tl` came from `device.create_semaphore` and the caller has drained the queues.
+        unsafe { device.destroy_semaphore(self.tl, None) };
+    }
 
     /// Binds were queued, or a flush prepared (under the state lock): the sender thread, if there is
     /// one, takes them (`Memory::start_bind_sender`; unpark is a lock-free flag, no wait).
@@ -387,7 +381,9 @@ impl Memory {
         // is exactly this range: it is replaced (pending ranges never overlap each other, so the
         // last one starting before `e` is the only one that can).
         let overlap = st.pending_ranges.range(..e).next_back().filter(|(_, &pe)| pe > s).map(|(&ps, &pe)| (ps, pe));
-        if overlap == Some((s, e)) && COALESCE.on() {
+        // A pending bind or unbind of exactly the same range is replaced: the GPU never sees the
+        // state in between, since the flush still comes before the next reader submission.
+        if overlap == Some((s, e)) {
             self.drop_pending(st, s, e);
             bindlog::coalesced(s, e - s);
         } else if overlap.is_some() || st.pending.len() >= MAX_PENDING {
@@ -553,12 +549,19 @@ impl Memory {
     /// Chunks whose memory is kept for the GPU (`bury`), not freed yet (tests, diagnostics).
     pub fn buried(&self) -> usize { crate::lockwait::lock(&self.state).unwrap().graveyard.len() }
 
-    /// Teardown: everything buried is freed (the device is idle).
+    /// Teardown: everything buried is freed.
+    ///
+    /// # Safety
+    ///
+    /// The device must be idle: no submission may still use these buffers or memories. `st` must be
+    /// the state this `Order` was made with.
     pub(crate) unsafe fn reap_all(&self, st: &mut State) {
         for d in st.graveyard.drain(..) {
-            libc::close(d.fd);
-            self.device.destroy_buffer(d.buffer, None);
-            self.device.free_memory(d.memory, None);
+            // SAFETY: `d.fd` was returned by `memfd_create` and is not used by another owner here.
+            unsafe { libc::close(d.fd) };
+            // SAFETY: both handles were made by `self.device` and the device is idle per contract.
+            unsafe { self.device.destroy_buffer(d.buffer, None) };
+            unsafe { self.device.free_memory(d.memory, None) };
         }
     }
 }

@@ -1,10 +1,11 @@
 //! umem: title memory that IS GPU memory.
 //!
 //! Every piece of title memory is an amdgpu buffer object allocated through
-//! Vulkan as exportable memory (dma-buf), mapped at the title's fixed CPU
+//! Vulkan as exportable memory (an opaque fd that is a dma-buf, `EXPORT`), mapped at the title's fixed CPU
 //! address with `mmap(MAP_FIXED | MAP_SHARED)` of the dma-buf fd, and visible
 //! to the GPU as a `VkBuffer` with a device address. See README.md.
 
+#![deny(unsafe_op_in_unsafe_fn)]
 mod freelist;
 pub mod lookup;
 mod bindlog;
@@ -86,6 +87,24 @@ impl From<vk::Result> for Error {
     fn from(r: vk::Result) -> Self { Error::Vulkan(r) }
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The handle type umem's chunks are exported with, and so the one every buffer and image bound to
+/// them declares (VUID-vkBindImageMemory-memory-02728, VkSparseMemoryBind-memory-02730).
+///
+/// OPAQUE_FD, not DMA_BUF: the spec makes every export bit of a memory valid for each image bound to
+/// it (VUID-VkExportMemoryAllocateInfo-handleTypes-09860), and RADV offers DMA_BUF images only with
+/// DRM-format-modifier tiling, which it then requires a dedicated allocation for (radv_formats.c,
+/// radv_device.c, Mesa 26.3): no image could be bound over a chunk, so linear textures could not be
+/// in place (vkback `make_linear_in_place`). RADV's opaque fd is the same amdgpu dma-buf (it is mmapped
+/// over the title's addresses, `map_fd`); [`dma_buf_fd`] checks that for every chunk.
+pub const EXPORT: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
+
+/// Whether `fd` is a Linux dma-buf (`/dmabuf:` since Linux 5.3, `anon_inode:dmabuf` before), which
+/// is what umem mmaps over the title's addresses.
+fn dma_buf_fd(fd: i32) -> bool {
+    std::fs::read_link(format!("/proc/self/fd/{fd}"))
+        .is_ok_and(|l| { let l = l.to_string_lossy(); l.starts_with("/dmabuf:") || l == "anon_inode:dmabuf" })
+}
 
 /// The create flags and usage of a title window's sparse buffer (`Memory::window`, checked at setup).
 fn window_kind() -> (vk::BufferCreateFlags, vk::BufferUsageFlags) {
@@ -298,8 +317,14 @@ pub(crate) struct Stale {
 const STALE_SAMPLE: u64 = 64;
 
 /// A cheap hash of `len` bytes at `p` (the detector compares two of them).
+///
+/// # Safety
+///
+/// `p` must point to `len` readable bytes of committed title memory. Callers pass the address of a
+/// mapped, committed range and `len` as its byte count.
 unsafe fn content_hash(p: *const u8, len: usize) -> u64 {
-    let words = std::slice::from_raw_parts(p as *const u64, len / 8);
+    // SAFETY: `p` names `len` committed bytes; `len / 8` u64 words fit in that range.
+    let words = unsafe { std::slice::from_raw_parts(p as *const u64, len / 8) };
     words.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &w| (h ^ w).wrapping_mul(0x0100_0000_01b3).rotate_left(5))
 }
 
@@ -452,19 +477,30 @@ pub fn warn(line: &str) {
 
 fn os_err() -> Error { Error::Os(std::io::Error::last_os_error()) }
 
+/// # Safety
+///
+/// `fd` must be a valid dma-buf fd for `off..off+len`, and `[at, at+len)` must be a reserved range
+/// this caller owns: `MAP_FIXED` replaces any mapping there.
 unsafe fn map_fd(fd: i32, off: u64, len: u64, at: usize, prot: i32) -> Result<()> {
     let _t = crate::span!("sys mmap");
-    let p = libc::mmap(at as *mut _, len as usize, prot,
-        libc::MAP_SHARED | libc::MAP_FIXED, fd, off as libc::off_t);
+    // SAFETY: the fd and range are valid per the contract; MAP_FIXED is intentional over our own
+    // reservation and the result is checked below.
+    let p = unsafe { libc::mmap(at as *mut _, len as usize, prot,
+        libc::MAP_SHARED | libc::MAP_FIXED, fd, off as libc::off_t) };
     if p == libc::MAP_FAILED { return Err(os_err()); }
     Ok(())
 }
 
 /// Replace `[at, at+len)` by an inaccessible reservation.
+///
+/// # Safety
+///
+/// `[at, at+len)` must be address space this caller reserved and owns; `MAP_FIXED` replaces it.
 unsafe fn map_none(at: usize, len: u64) {
     let _t = crate::span!("sys map_none");
-    libc::mmap(at as *mut _, len as usize, libc::PROT_NONE,
-        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED | libc::MAP_NORESERVE, -1, 0);
+    // SAFETY: the range is ours to replace, and the anonymous mapping needs no fd.
+    unsafe { libc::mmap(at as *mut _, len as usize, libc::PROT_NONE,
+        libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED | libc::MAP_NORESERVE, -1, 0) };
 }
 
 /// Reserve address space (PROT_NONE). With `at`, exactly there or fail.
@@ -507,24 +543,24 @@ impl Memory {
             };
             let avail = instance.enumerate_device_extension_properties(pdev)?;
             let has = |n: &std::ffi::CStr| avail.iter().any(|e| e.extension_name_as_c_str().map(|x| x == n).unwrap_or(false));
-            for need in [ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME] {
+            for need in [ash::khr::external_memory_fd::NAME] {
                 if !has(need) { return Err(Error::Setup(format!("missing device extension {need:?}"))); }
             }
             // The title windows are sparse buffers that bind exported chunks (`window`): the driver
-            // must offer DMA-BUF export for that kind of buffer. Deliberately unhandled otherwise
+            // must offer the export (`EXPORT`) for that kind of buffer. Deliberately unhandled otherwise
             // (AGENTS.md rule 36): binding exported memory into a buffer without it is invalid.
             {
                 let (flags, usage) = window_kind();
                 let info = vk::PhysicalDeviceExternalBufferInfo::default().flags(flags).usage(usage)
-                    .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+                    .handle_type(EXPORT);
                 let mut props = vk::ExternalBufferProperties::default();
                 instance.get_physical_device_external_buffer_properties(pdev, &info, &mut props);
-                if !props.external_memory_properties.compatible_handle_types.contains(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT) {
-                    return Err(Error::Setup("the driver offers no DMA-BUF export for sparse buffers (the title windows): deliberately unhandled".into()));
+                if !props.external_memory_properties.compatible_handle_types.contains(EXPORT) {
+                    return Err(Error::Setup("the driver offers no opaque-fd export for sparse buffers (the title windows): deliberately unhandled".into()));
                 }
             }
             let has_budget = has(ash::ext::memory_budget::NAME);
-            let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr(), ash::ext::external_memory_dma_buf::NAME.as_ptr()];
+            let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr()];
             if has_budget { exts.push(ash::ext::memory_budget::NAME.as_ptr()); }
             let va_report = va_report && has(ash::ext::device_address_binding_report::NAME);
             if va_report { exts.push(ash::ext::device_address_binding_report::NAME.as_ptr()); }
@@ -575,7 +611,7 @@ impl Memory {
                 let mut deriv = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
-                if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
+                if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); }
                 if has(ash::khr::fragment_shader_barycentric::NAME) { exts.push(ash::khr::fragment_shader_barycentric::NAME.as_ptr()); g2 = g2.push_next(&mut bary); }
                 if has(ash::khr::shader_quad_control::NAME) { exts.push(ash::khr::shader_quad_control::NAME.as_ptr()); g2 = g2.push_next(&mut quad); }
                 if has(ash::khr::shader_maximal_reconvergence::NAME) { exts.push(ash::khr::shader_maximal_reconvergence::NAME.as_ptr()); g2 = g2.push_next(&mut maxrec); }
@@ -629,6 +665,14 @@ impl Memory {
                 let mut report_f = vk::PhysicalDeviceDeviceMemoryReportFeaturesEXT::default();
                 if report { exts.push(ash::ext::device_memory_report::NAME.as_ptr()); g2 = g2.push_next(&mut report_f); }
                 instance.get_physical_device_features2(pdev, &mut g2);
+                // primitiveFragmentShadingRateMeshShader cannot be enabled without primitiveFragmentShadingRate
+                // (VUID-...meshShader-07033); no translated program writes a per-primitive shading rate. Queried
+                // on its own and chained after the main query, so that query cannot set the bit again.
+                if has(ash::ext::mesh_shader::NAME) {
+                    instance.get_physical_device_features2(pdev, &mut vk::PhysicalDeviceFeatures2::default().push_next(&mut mesh));
+                    mesh.primitive_fragment_shading_rate_mesh_shader = vk::FALSE;
+                    g2 = g2.push_next(&mut mesh);
+                }
                 let mut report_ci = vk::DeviceDeviceMemoryReportCreateInfoEXT::default().pfn_user_callback(Some(memreport::callback));
                 let mut dci = vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut g2);
                 if va_report { dci = dci.push_next(&mut vaf); }
@@ -750,7 +794,6 @@ impl Memory {
         let st = crate::lockwait::lock(&self.state).unwrap();
         Stats { lookup_busy: self.lookup.busy_answers(), ..st.stats }
     }
-    pub fn lookup_table(&self) -> &Lookup { &self.lookup }
 
     fn log(&self, s: &str) { (self.cfg.log)(s) }
 
@@ -786,54 +829,89 @@ impl Memory {
         b.heap_budget.saturating_sub(b.heap_usage) >= size + self.cfg.vram_headroom
     }
 
+    /// # Safety
+    ///
+    /// `st` must be the state this `Memory` owns and held by the caller; the new chunk is entered
+    /// into it under that lock.
     unsafe fn new_chunk(&self, st: &mut State, kind: Kind, size: u64, dedicated: bool) -> Result<u32> {
-        let raw = self.make_chunk(kind, size)?;
+        // SAFETY: `size` is already priced by `can_grow` at the caller, and the chunk is entered
+        // into `st` just below, so it cannot be left unbooked.
+        let raw = unsafe { self.make_chunk(kind, size) }?;
         Ok(self.enter_chunk(st, kind, size, dedicated, raw))
     }
 
     /// A chunk's Vulkan objects (memory, buffer, device address, dma-buf fd), made without the state lock:
     /// vkAllocateMemory with the export takes ~0.7 ms (stream4 m1-old: `vk new_chunk` 1,177 ms for 1,614 calls
     /// in 5 s of the streaming phase, all inside `held pool_view`). [`Self::enter_chunk`] books it.
+    ///
+    /// # Safety
+    ///
+    /// The caller must price `size` against `can_grow` and either enter the returned chunk with
+    /// [`Self::enter_chunk`] under the state lock or free it with [`Self::free_raw_chunk`] on error.
     pub(crate) unsafe fn make_chunk(&self, kind: Kind, size: u64) -> Result<RawChunk> {
         let _t = crate::span!("vk new_chunk");
         let _tag = memreport::tag(["umem chunk vram", "umem chunk gtt", "umem chunk gttwc"][kind.index()]);
         let ty = self.types[kind.index()].ok_or(Error::NoMemoryType(kind))?;
         let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-        let mut exp = vk::ExportMemoryAllocateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-        let memory = self.device.allocate_memory(&vk::MemoryAllocateInfo::default()
-            .allocation_size(size).memory_type_index(ty).push_next(&mut exp).push_next(&mut flags), None)
+        let mut exp = vk::ExportMemoryAllocateInfo::default().handle_types(EXPORT);
+        // SAFETY: `ty` was checked against this device's types, the export and address flags are
+        // enabled features, and the allocation is owned by `self` until freed.
+        let memory = unsafe { self.device.allocate_memory(&vk::MemoryAllocateInfo::default()
+            .allocation_size(size).memory_type_index(ty).push_next(&mut exp).push_next(&mut flags), None) }
             .map_err(|e| if e == vk::Result::ERROR_OUT_OF_DEVICE_MEMORY || e == vk::Result::ERROR_OUT_OF_HOST_MEMORY
                 { Error::OutOfMemory(kind) } else { e.into() })?;
-        let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(EXPORT);
         use vk::BufferUsageFlags as U;
-        let buffer = match self.device.create_buffer(&vk::BufferCreateInfo::default().size(size)
+        // SAFETY: the usage bits are supported by this device and the external-memory info names
+        // the export handle type enabled at creation.
+        let buffer = match unsafe { self.device.create_buffer(&vk::BufferCreateInfo::default().size(size)
             .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
                 | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
                 | U::STORAGE_TEXEL_BUFFER | U::UNIFORM_TEXEL_BUFFER)
-            .push_next(&mut ext), None) {
+            .push_next(&mut ext), None) } {
             Ok(b) => b,
-            Err(e) => { self.device.free_memory(memory, None); return Err(e.into()); }
+            Err(e) => { unsafe { self.device.free_memory(memory, None) }; return Err(e.into()); }
         };
-        let req = self.device.get_buffer_memory_requirements(buffer);
-        let fail = |e: Error| { self.device.destroy_buffer(buffer, None); self.device.free_memory(memory, None); e };
+        // SAFETY: `buffer` was made above and is not bound to a memory yet.
+        let req = unsafe { self.device.get_buffer_memory_requirements(buffer) };
+        let fail = |e: Error| {
+            // SAFETY: both handles were made in this function and are owned by it on every error path.
+            unsafe { self.device.destroy_buffer(buffer, None); self.device.free_memory(memory, None) };
+            e
+        };
         if req.memory_type_bits & (1 << ty) == 0 { return Err(fail(Error::NoMemoryType(kind))); }
-        if let Err(e) = self.device.bind_buffer_memory(buffer, memory, 0) { return Err(fail(e.into())); }
-        let da = self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer));
-        let fd = match self.fdx.get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)) {
+        // SAFETY: the memory's type was checked against `req` and neither handle is in use yet.
+        if let Err(e) = unsafe { self.device.bind_buffer_memory(buffer, memory, 0) } { return Err(fail(e.into())); }
+        // SAFETY: the buffer was created with SHADER_DEVICE_ADDRESS usage and `device_address` is enabled.
+        let da = unsafe { self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer)) };
+        // SAFETY: `memory` was allocated with the `EXPORT` handle type and is still owned here.
+        let fd = match unsafe { self.fdx.get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(memory)
+            .handle_type(EXPORT)) } {
             Ok(fd) => fd,
             Err(e) => return Err(fail(e.into())),
         };
+        // The fd is mmapped over title addresses (`map_fd`): an opaque fd that is not a dma-buf is
+        // deliberately unhandled (AGENTS.md rule 36), never mapped.
+        if !dma_buf_fd(fd) {
+            // SAFETY: `fd` was returned just above and is owned here.
+            unsafe { libc::close(fd) };
+            return Err(fail(Error::Setup("the driver's opaque memory fd is not a dma-buf (umem mmaps it): deliberately unhandled".into())));
+        }
         Ok(RawChunk { memory, buffer, fd, device_address: da })
     }
 
     /// Frees a chunk made by [`Self::make_chunk`] that was never booked (no mapping, bind or GPU use named it).
+    ///
+    /// # Safety
+    ///
+    /// `raw` must come from `make_chunk` on this device and not have been entered, bound or mapped
+    /// anywhere: closing the fd invalidates the dma-buf mapping.
     pub(crate) unsafe fn free_raw_chunk(&self, raw: RawChunk) {
-        libc::close(raw.fd);
-        self.device.destroy_buffer(raw.buffer, None);
-        self.device.free_memory(raw.memory, None);
+        // SAFETY: `fd` is the dma-buf from this chunk and no mapping uses it per contract.
+        unsafe { libc::close(raw.fd) };
+        // SAFETY: the buffer and memory belong to `self.device` and are not in flight per contract.
+        unsafe { self.device.destroy_buffer(raw.buffer, None) };
+        unsafe { self.device.free_memory(raw.memory, None) };
     }
 
     /// Books a chunk made by [`Self::make_chunk`] (under the state lock).
@@ -851,11 +929,16 @@ impl Memory {
         id
     }
 
+    /// # Safety
+    ///
+    /// `st` must be held and `id` must name a chunk of this `Memory` with no live mappings or GPU
+    /// use: `unbind_stale` flushes the queued unbinds before `bury` frees the handles.
     unsafe fn destroy_chunk(&self, st: &mut State, id: u32) {
         self.unbind_stale(st, id, 0, u64::MAX);
         if let Some(c) = st.chunks.remove(&id) {
             bindlog::line(format_args!("chunk dead {id} da={:#x} size={:#x}", c.device_address, c.size));
-            self.bury(st, c.fd, c.buffer, c.memory);
+            // SAFETY: the chunk was just removed from `st`, so nothing else can name it.
+            unsafe { self.bury(st, c.fd, c.buffer, c.memory) };
             st.by_kind[c.kind.index()].retain(|&x| x != id);
             self.held[c.kind.index()].fetch_sub(c.size, Relaxed);
             st.stats.chunks_freed += 1;
@@ -931,6 +1014,11 @@ impl Memory {
     }
 
     /// One piece (<= max_bo): suballocate from a chunk, or a dedicated BO if big.
+    ///
+    /// # Safety
+    ///
+    /// `st` must be held. The caller must price `len` with `can_grow` before this call and release
+    /// the returned piece with `free_piece` once no mapping or GPU use names it.
     unsafe fn alloc_piece(&self, st: &mut State, kind: Kind, len: u64) -> Result<(u32, u64)> {
         let align = if len >= 64 * KIB { 64 * KIB } else { PAGE };
         let chunk_size = self.cfg.chunk_size.min(self.max_bo);
@@ -942,17 +1030,23 @@ impl Memory {
             }
             let size = chunk_size;
             if !self.can_grow(kind, size) { return Err(Error::OutOfMemory(kind)); }
-            let id = self.new_chunk(st, kind, size, false)?;
+            // SAFETY: `can_grow` passed just above and the chunk is entered into `st` under the lock.
+            let id = unsafe { self.new_chunk(st, kind, size, false) }?;
             let off = st.chunks.get_mut(&id).unwrap().free.alloc(len, align).unwrap();
             Ok((id, off))
         } else {
             if !self.can_grow(kind, len) { return Err(Error::OutOfMemory(kind)); }
-            let id = self.new_chunk(st, kind, len, true)?;
+            // SAFETY: `can_grow` passed just above and the dedicated chunk is entered into `st`.
+            let id = unsafe { self.new_chunk(st, kind, len, true) }?;
             st.chunks.get_mut(&id).unwrap().free.alloc(len, PAGE).unwrap();
             Ok((id, 0))
         }
     }
 
+    /// # Safety
+    ///
+    /// `st` must be held, and `(id, off, len)` must name a piece returned by `alloc_piece` that no
+    /// mapping or GPU use still names; `unbind_stale` flushes unbinds before a chunk is destroyed.
     unsafe fn free_piece(&self, st: &mut State, id: u32, off: u64, len: u64) {
         self.unbind_stale(st, id, off, off + len);
         let c = st.chunks.get_mut(&id).unwrap();
@@ -962,19 +1056,31 @@ impl Memory {
         let kind = c.kind;
         if empty {
             let others = st.by_kind[kind.index()].iter().filter(|&&x| x != id).count();
-            if dedicated || others > 0 { self.destroy_chunk(st, id); }
+            if dedicated || others > 0 {
+                // SAFETY: the piece is empty, so the whole chunk has no live users.
+                unsafe { self.destroy_chunk(st, id) };
+            }
         }
     }
 
+    /// # Safety
+    ///
+    /// `st` must be held; the returned extents must be freed with `free_piece` by the caller, and
+    /// each piece's `can_grow` contract must hold before `alloc_piece` is called.
     unsafe fn alloc_extents(&self, st: &mut State, kind: Kind, len: u64) -> Result<Vec<ExtentState>> {
         let mut out: Vec<ExtentState> = Vec::new();
         let mut off = 0;
         while off < len {
             let n = (len - off).min(self.max_bo);
-            match self.alloc_piece(st, kind, n) {
+            // SAFETY: `n <= len` was already priced by the caller via `can_grow`.
+            match unsafe { self.alloc_piece(st, kind, n) } {
                 Ok((chunk, chunk_off)) => out.push(ExtentState { block_off: off, len: n, chunk, chunk_off }),
                 Err(e) => {
-                    for x in out { self.used[kind.index()].fetch_sub(x.len, Relaxed); self.free_piece(st, x.chunk, x.chunk_off, x.len); }
+                    for x in out {
+                        self.used[kind.index()].fetch_sub(x.len, Relaxed);
+                        // SAFETY: these pieces were made by `alloc_piece` above and have no other users.
+                        unsafe { self.free_piece(st, x.chunk, x.chunk_off, x.len) };
+                    }
                     return Err(e);
                 }
             }
@@ -990,11 +1096,10 @@ impl Memory {
         let want = BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT);
         let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
         let (flags, usage) = window_kind();
-        // The chunks bound into this window are exported as DMA-BUFs (`make_chunk`), so a sparse
+        // The chunks bound into this window are exported (`EXPORT`, `make_chunk`), so a sparse
         // bind of that memory needs the window to declare the same handle type
         // (VUID-VkSparseMemoryBind-memory-02730). That the driver offers it is checked at setup.
-        let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(EXPORT);
         let ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags).usage(usage)
             .push_next(&mut cap).push_next(&mut ext);
         let buffer = unsafe { self.device.create_buffer(&ci, None)? };
@@ -1009,6 +1114,7 @@ impl Memory {
     }
 
     /// Enter a mapping into the lookup (and queue its bind).
+    #[allow(clippy::too_many_arguments)]
     fn insert_mapping(&self, st: &mut State, start: usize, len: u64, block: u64, chunk: u32, chunk_off: u64, bind: bool, cpu: bool) -> Result<()> {
         let _t = crate::span!("book insert_mapping");
         let mut recs = Vec::new();
@@ -1069,7 +1175,7 @@ impl Memory {
                     // caller unmaps it after the carve): a sampled range's bytes are hashed now.
                     st.stale_count += 1;
                     // (A GPU-only piece has no CPU view to hash: never sampled.)
-                    let sample = (m.cpu && st.stale_count % STALE_SAMPLE == 0).then(|| unsafe { content_hash(from as *const u8, to - from) });
+                    let sample = (m.cpu && st.stale_count.is_multiple_of(STALE_SAMPLE)).then(|| unsafe { content_hash(from as *const u8, to - from) });
                     let made = std::time::Instant::now();
                     st.stale.insert(from, Stale { end: to, chunk: m.chunk, chunk_off: m.chunk_off + (from - ms) as u64, made, sample });
                     st.stale_age.push_back((made, from));
@@ -1123,7 +1229,7 @@ impl Memory {
     }
 
     fn check_range(addr: usize, len: u64) -> Result<()> {
-        if addr as u64 % PAGE != 0 || len % PAGE != 0 || len == 0 { return Err(Error::Invalid("address and length must be 4 KiB aligned, length > 0")); }
+        if !(addr as u64).is_multiple_of(PAGE) || !len.is_multiple_of(PAGE) || len == 0 { return Err(Error::Invalid("address and length must be 4 KiB aligned, length > 0")); }
         if addr as u64 + len > ADDR_LIMIT { return Err(Error::Invalid("address above 2^48")); }
         Ok(())
     }

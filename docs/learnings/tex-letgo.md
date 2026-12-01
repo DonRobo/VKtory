@@ -123,3 +123,21 @@ An image is let go only when `naming` (slot_set's per-index count) is 0 and the 
   made again in VRAM at their next use.
 - **With both (two interleaved pairs, another standing spot of the same save, no GTT pressure):** fps
   24.6/24.5 -> 25.0/24.9, VRAM 12.0/11.7 -> 11.7/11.8 GB, no refusals and no spills on either side.
+
+## The GTT line counted the free bytes of GTT arena blocks as used: refusals for the rest of a session (2026-12-01)
+
+- **Cause (code read, solid).** `over_line` took the free bytes inside the image arena's blocks off the card's use,
+  not off GTT's. Arena blocks are not freed while the game runs, so a new GTT block (made while textures spilled)
+  that pushes GTT use past its line keeps it there: letting textures go adds their bytes to the blocks' free space
+  and leaves the heap's usage as it was, so the sweep cannot bring the line back under. With the card over its line
+  too, `texture_place` answers `Place::None` from then on and every refused texture's slot reads null (black).
+  Now both lines go through `past_line`, as the D3D12 path's `evict_unused` does for the card.
+- **Measured (one player run, RX 9070 XT 16 GB, Ryzen 7 9800X3D, 32 GB, Mesa 26.3, Series X, build e9759ee, bar
+  mission after ~20 min of free roam):** GTT 13,277 -> 13,525 MB with one new block, past its 86 % line of 13,388 MB
+  (budget 15,568 MB); GTT then stayed at exactly 13,525 MB for the rest of the run, while "refused past both lines"
+  went 0 -> 4,514 in the next stats window and 1,447,589 at the end; faces and parts of the world black. Four later
+  runs with the change (same PC, 11-29 min each): 0 refused past both lines, GTT up to 13.8 GB.
+- **How to spot it:** in the memory line, GTT use flat while "refused past both lines" climbs; the line now also
+  says how many MB of the arena's free space sit in GTT blocks (one player run on 69ea30b: 1,573 of 2,712 MB, with
+  GTT 13,517 of 15,662 MB, 48 MB past its line before that free space comes off).
+- **Not shown:** whether this is the whole "Black world after long sessions" (TASKS.md); it is one way to it.

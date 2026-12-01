@@ -40,7 +40,7 @@ const PART: usize = 4096;
 pub(crate) enum Place {
     Vram,
     Gtt,
-    /// Past both lines (or spill off and past the VRAM line): refused.
+    /// Past both lines: refused.
     None,
 }
 

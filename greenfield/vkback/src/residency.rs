@@ -55,8 +55,8 @@ impl VulkanBackend {
 
     /// How far the card's memory and the PC's (GTT) stand from their lines, in bytes (negative:
     /// under), and the VRAM budget: the D3D12 path's `room`. In use counts the render-target
-    /// reserve (3 GiB less the render targets' bytes, `targets_room_kept`) and not the free space
-    /// in the image arena (its blocks stay allocated). The VRAM line leaves a quarter of the budget or 4 GiB free
+    /// reserve (3 GiB less the render targets' bytes, `targets_room_kept`) and, on both lines, not the
+    /// free space in the image arena's blocks of that heap (`past_line`). The VRAM line leaves a quarter of the budget or 4 GiB free
     /// (74 % of a 16 GB card), the GTT line a tenth or 2 GiB, whichever is more. GTT has a line too: with
     /// every kind forced to GTT (`UMEM_PLACE=gtt`, before placement by attribute) the title's memory was GTT (about 11.7 of the stock TTM limit's 16 GB) and
     /// command submission fails past it. `None`: no budget known.
@@ -87,10 +87,12 @@ impl VulkanBackend {
             }
         };
         let kept = (3u64 << 30).saturating_sub(targets);
-        // (The free bytes of the card's blocks only: GTT blocks hold the textures spilled there, srclife.rs.)
-        let arena_free = self.arena.free_where(|ty| self.device_local(ty));
-        let ov = (v.heap_usage + kept).saturating_sub(arena_free) as i64 - line(v.heap_budget, true) as i64;
-        let og = if g.heap_budget == 0 { i64::MIN / 2 } else { g.heap_usage as i64 - line(g.heap_budget, false) as i64 };
+        // Each line takes the free bytes of its own heap's blocks: GTT blocks hold the textures spilled there
+        // (srclife.rs), and their free space cannot take a texture made in VRAM, nor the card's a spilled one.
+        let vram_free = self.arena.free_where(|ty| self.device_local(ty));
+        let gtt_free = self.arena.free_where(|ty| !self.device_local(ty));
+        let ov = past_line(v.heap_usage, kept, vram_free, line(v.heap_budget, true));
+        let og = if g.heap_budget == 0 { i64::MIN / 2 } else { past_line(g.heap_usage, 0, gtt_free, line(g.heap_budget, false)) };
         Some((ov, og, v.heap_budget))
     }
 
@@ -221,8 +223,13 @@ impl VulkanBackend {
         // Of the arena's images: GPU-written ones (render target, depth, UAV: desc flags & 7), count and bytes; the
         // rest are copies of title textures (prison30 VRAM breakdown, 2026-11-29).
         let (mut ar_t, mut ar_t_b) = (0u64, 0u64);
+        // Linear textures bound in place over title memory (imgmake.rs) have no memory of their own: a null `mem`.
+        let (mut inp, mut inp_b) = (0u64, 0u64);
         for i in self.images.values() {
-            if self.arena_of.contains_key(&i.image) {
+            if i.mem == vk::DeviceMemory::null() && !self.arena_of.contains_key(&i.image) {
+                inp += 1;
+                inp_b += approx(i);
+            } else if self.arena_of.contains_key(&i.image) {
                 ar += 1;
                 ar_b += approx(i);
                 if i.desc.flags & 7 != 0 {
@@ -235,6 +242,7 @@ impl VulkanBackend {
         let retired_b: u64 = self.retired.iter().filter_map(|r| r.2.as_ref()).map(approx).sum();
         let (blocks, free) = self.arena.usage();
         let (empty, largest) = self.arena.empty_and_largest();
+        let gtt_free = self.arena.free_where(|ty| !self.device_local(ty));
         let heaps = self.tm.as_ref().map(|t| {
             let (v, g) = (t.m.budget(umem::Kind::Vram), residency::gtt_budget(t));
             format!("; VRAM {}/{} MB, GTT {}/{} MB (use/budget)", v.heap_usage >> 20, v.heap_budget >> 20, g.heap_usage >> 20, g.heap_budget >> 20)
@@ -258,7 +266,7 @@ impl VulkanBackend {
             let parts: Vec<String> = by.iter().map(|(b, [w, r])| format!("{:#x}: written {} sampled {}", b << 28, w >> 20, r >> 20)).collect();
             format!("{report}; placed textures by address (MB): {}", parts.join(", "))
         };
-        format!("images own memory {own} (~{} MB), in the arena {ar} (~{} MB; GPU-written {ar_t} ~{} MB, texture copies {} ~{} MB); retired, not freed yet {retired} (~{} MB); kept for the slots showing them {} (~{} MB); depth twins {}; temporary buffers ~{} MB; arena blocks {blocks} ({} MB free, {empty} empty, largest free range {} MB){heaps}; CPU uploads {} ({} MB); copies of views not on 4 bytes: {} held ({} KB), {} made, {} written back{report}", own_b >> 20, ar_b >> 20, ar_t_b >> 20, ar - ar_t, (ar_b - ar_t_b) >> 20, retired_b >> 20, self.kept_shown.len(), kept_b >> 20, self.twins.len(), temps >> 20, free >> 20, largest >> 20, self.cpu_uploads.0, self.cpu_uploads.1 >> 20, self.exact.usage().0, self.exact.usage().1 >> 10, self.exact_copies, self.exact_backs)
+        format!("images own memory {own} (~{} MB), bound in place over title memory {inp} (~{} MB), in the arena {ar} (~{} MB; GPU-written {ar_t} ~{} MB, texture copies {} ~{} MB); retired, not freed yet {retired} (~{} MB); kept for the slots showing them {} (~{} MB); depth twins {}; temporary buffers ~{} MB; arena blocks {blocks} ({} MB free, {} MB of it in GTT blocks, {empty} empty, largest free range {} MB){heaps}; CPU uploads {} ({} MB); copies of views not on 4 bytes: {} held ({} KB), {} made, {} written back{report}", own_b >> 20, inp_b >> 20, ar_b >> 20, ar_t_b >> 20, ar - ar_t, (ar_b - ar_t_b) >> 20, retired_b >> 20, self.kept_shown.len(), kept_b >> 20, self.twins.len(), temps >> 20, free >> 20, gtt_free >> 20, largest >> 20, self.cpu_uploads.0, self.cpu_uploads.1 >> 20, self.exact.usage().0, self.exact.usage().1 >> 10, self.exact_copies, self.exact_backs)
     }
 
     /// Gives the command pool's free list back once a second (`retire`).
@@ -294,6 +302,18 @@ impl VulkanBackend {
     }
 }
 
+/// Bytes past a line (negative: under): a heap's `usage` plus `kept` (the VRAM line's render-target
+/// reserve), less `free`, the free bytes inside the image arena's blocks of that heap, against `line`.
+/// Those bytes are allocated but not in use: the next texture of that heap goes there before a new block
+/// is made (`arena::Arena::alloc`, first fit over the blocks of its memory type), and blocks are not freed
+/// while the game runs, so a line counting them as used stays passed after its textures went, and the
+/// let-go sweep cannot bring it back under. The D3D12 path takes the same off the card's use
+/// (resource.rs `evict_unused`: "free space in the heaps of textures takes the card's memory but is not
+/// in use", `placement::free_bytes`); it has no GTT line.
+pub(crate) fn past_line(usage: u64, kept: u64, free: u64, line: u64) -> i64 {
+    (usage + kept).saturating_sub(free) as i64 - line as i64
+}
+
 /// umem's GTT budget, with `heap_budget` cut at `VKB_GTT_BUDGET_GB` when set. The driver's GTT budget follows the
 /// PC's free memory: it moved from 14.6 to 15.9 GB between runs on 2026-11-27 (streaming.md), which moved the GTT
 /// line and switched the let-go sweep off, so A/B arms measured different texture churn. Owner: the streaming
@@ -307,4 +327,34 @@ pub(crate) fn gtt_budget(tm: &crate::tmem::TitleMemory) -> umem::Budget {
         g.heap_budget = g.heap_budget.min(c);
     }
     g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::past_line;
+
+    const GB: u64 = 1 << 30;
+
+    #[test]
+    fn free_arena_bytes_are_not_counted_as_used() {
+        // A heap past its line by 1 GB of use, with 1.5 GB of that free inside the arena's blocks: under.
+        assert_eq!(past_line(14 * GB, 0, 0, 13 * GB), GB as i64);
+        assert_eq!(past_line(14 * GB, 0, 3 * GB / 2, 13 * GB), -(GB as i64 / 2));
+        // The reserve counts on top of use, before the free bytes come off.
+        assert_eq!(past_line(10 * GB, 3 * GB, GB, 13 * GB), -(GB as i64));
+    }
+
+    #[test]
+    fn textures_let_go_bring_the_line_back_under() {
+        // Blocks are not freed: letting a texture go leaves `usage` as it was and adds its bytes to `free`.
+        let (usage, line) = (14 * GB, 13 * GB);
+        let before = past_line(usage, 0, GB / 4, line);
+        let after = past_line(usage, 0, GB / 4 + 2 * GB, line);
+        assert!(before > 0 && after < 0, "{before} -> {after}");
+    }
+
+    #[test]
+    fn more_free_than_used_saturates() {
+        assert_eq!(past_line(GB, 0, 2 * GB, 13 * GB), -(13 * GB as i64));
+    }
 }
