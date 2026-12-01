@@ -60,9 +60,7 @@ pub fn close() {
         return;
     }
     let started = std::time::Instant::now();
-    while INSIDE.load(SeqCst) != 0 && started.elapsed() < DRAIN {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    drain(started);
     match INSIDE.load(SeqCst) {
         0 => tracing::info!(ms = started.elapsed().as_millis() as u64, "process ending: no thread is in the unix library"),
         n => tracing::warn!(threads = n, "process ending: threads still in the unix library after 2 s; the process may abort on the way out"),
@@ -74,7 +72,12 @@ pub fn close() {
 /// touches the static atomics and the clock/sleep syscalls.
 pub fn close_no_alloc() {
     CLOSED.store(true, SeqCst);
-    let started = std::time::Instant::now();
+    drain(std::time::Instant::now());
+}
+
+/// Waits until no call is under way, `DRAIN` at most from `started`: atomics, the clock and sleeps only (no heap or
+/// lock), so `close_no_alloc` may use it too.
+fn drain(started: std::time::Instant) {
     while INSIDE.load(SeqCst) != 0 && started.elapsed() < DRAIN {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
