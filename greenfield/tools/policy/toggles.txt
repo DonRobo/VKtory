@@ -39,9 +39,7 @@ VKB_LIVE_CACHE         path   folder of the translations databases, one SQLite f
 VKB_LIVE_DIR           path
 VKB_LIVE_LOG           path
 VKB_LIVE_SHOT          debug  screenshots
-VKB_MARKS              ab     per-op GPU timestamps (cost 5-20 ms; off for GPU busy figures)
 VKB_MSDEBUG            debug  mesh shader debug
-VKB_NARROW             ab     narrow barrier scopes (replay: within noise)
 VKB_NOP_TIMING         debug  vk-replay
 VKB_NO_PIPELINE_CACHE  debug
 VKB_NO_RTBUILD         ab     vk-replay only: drop the ray-tracing structure builder (recordings use the recording arena, where the builder does not work yet; remove when replays run the builder)
