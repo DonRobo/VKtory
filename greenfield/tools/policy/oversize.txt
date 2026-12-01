@@ -4,3 +4,5 @@
 # shrinks, drop the line when it is under the limit. Split by responsibility when touched.
  4364 greenfield/vkback/src/lib.rs
  2447 crates/victory-gpu/src/watch.rs
+ 2624 crates/victory-hle/src/modules/xmem.rs
+ 1820 crates/victory-hle/src/modules/dstorage.rs

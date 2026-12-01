@@ -98,6 +98,10 @@ UMEM_UNIX_SO           test   umem-test
 # VICTORY_SHADER_LOOP_LIMIT and the translator's other VICTORY_* switches are read in crates/victory-shader
 # (not walked here); its build.rs lists them (VICTORY_SHADER_SWITCHES) and each one's value keys
 # the shader cache through `translate-dir --fingerprint` (vkback shader.rs `cache_folder`).
+# crates/victory-hle is not walked either: its switches (VICTORY_DSP_CONVOLVE, VICTORY_DSP_GAIN,
+# VICTORY_XMA_DUMP, VICTORY_AUDIO_CAPTURE, ~40 more) stay outside this inventory. Owner, reason and
+# removal of the DSP pair are at their definitions in dsp.rs. Extending the walk to victory-hle and
+# listing its switches is its own change (the policy test fails on an entry nothing in ROOTS reads).
 
 # --- external and test
 CARGO_MANIFEST_DIR               external
@@ -163,3 +167,36 @@ VICTORY_WAVE_LOCAL                       gpu
 VICTORY_WAVE_OWN_BITS                    gpu
 VICTORY_WAVE_WIDE                        gpu
 VICTORY_WRITE_SITES                      gpu
+
+# --- crates/victory-hle (walked since the policy test's ROOTS includes it)
+# Listed so the walk sees them; most definitions give a reason but not yet an owner and a removal
+# condition (rule 2): each gets those or is removed (docs/TASKS.md, "victory-hle's switches in the toggle
+# inventory"; the `ab` ones first).
+VICTORY_AUDIO_CAPTURE     debug    audio recorder child process (audio/capture.rs)
+VICTORY_AUDIO_CAPTURE_OF  path     folder for the audio capture
+VICTORY_DSP_CONVOLVE      ab       computed DSP convolutions (0 = off; dsp.rs)
+VICTORY_DSP_GAIN          tune     scale of the computed convolutions (dsp.rs)
+VICTORY_DSTORAGE_HALF     debug    half the DirectStorage reads (probe)
+VICTORY_DSTORAGE_IO       tune     DirectStorage I/O count
+VICTORY_DSTORAGE_LOG      path     DirectStorage request log folder
+VICTORY_DSTORAGE_RETRIES  tune     DirectStorage retry count (default 12)
+VICTORY_DSTORAGE_TRACE    debug    DirectStorage trace level
+VICTORY_EFFICIENCY_MODE   mode     console efficiency mode (CPU scheduling)
+VICTORY_HOST_PADS         debug    host gamepads (off switch)
+VICTORY_IMAGE_WATCH       debug    image write watch list
+VICTORY_INPLACE_COMMIT    ab       in-place commit of title memory
+VICTORY_KEYS              test     scripted key presses (gameinput.rs)
+VICTORY_KEYS_FILE         path     live key-press file (gameinput.rs)
+VICTORY_MAP_LEAN          ab       lean page mapping
+VICTORY_MAP_THREADS       tune     page-mapping thread count
+VICTORY_ONE_PAD           debug    force one gamepad
+VICTORY_PORT_CONSTANTS    ab       port constants from the title (xmem.rs)
+VICTORY_PROCESS_PRIORITY  tune     title process priority (normal/0)
+VICTORY_RELAUNCHED_FROM   external set by our own relaunch (lifecycle.rs)
+VICTORY_SECTION_WINDOW    ab       section window for page mapping
+VICTORY_STREAM_NOTICE     debug    streaming notice
+VICTORY_STREAM_PRIORITY   tune     streaming thread priority
+VICTORY_TITLE_PRIORITIES  debug    title thread priorities (0 = off)
+VICTORY_UMEM_CPU_PROBE    debug    umem CPU write probe
+VICTORY_WALLS_TRACE       debug    security-walls trace level
+VICTORY_XMA_DUMP          path     XMA audio dump folder
