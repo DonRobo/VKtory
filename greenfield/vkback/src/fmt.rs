@@ -102,12 +102,12 @@ pub fn dxgi(f: u32, depth_ok: bool) -> Option<(F, u32)> {
 }
 
 /// The linear twin of an sRGB format a storage view can name (victory-gpu resource.rs:636 `SRGB`:
-/// DXGI 29 -> 28, 91 -> 87, 93 -> 88).
+/// DXGI 29 -> 28, 91 -> 87, 93 -> 88). A8B8G8R8_SRGB is not produced by any
+/// `fmt::dxgi` arm, so the console's 93 -> 88 is the only BGR sRGB twin here.
 pub fn linear_of(f: F) -> Option<F> {
     match f {
         F::R8G8B8A8_SRGB => Some(F::R8G8B8A8_UNORM),
         F::B8G8R8A8_SRGB => Some(F::B8G8R8A8_UNORM),
-        F::A8B8G8R8_SRGB_PACK32 => Some(F::A8B8G8R8_UNORM_PACK32),
         _ => None,
     }
 }
@@ -243,14 +243,7 @@ pub fn is_vk_integer(f: F) -> bool {
             | F::R8G8_SINT
             | F::R8G8B8A8_UINT
             | F::R8G8B8A8_SINT
-            | F::B8G8R8A8_UINT
-            | F::B8G8R8A8_SINT
-            | F::A8B8G8R8_UINT_PACK32
-            | F::A8B8G8R8_SINT_PACK32
             | F::A2B10G10R10_UINT_PACK32
-            | F::A2B10G10R10_SINT_PACK32
-            | F::A2R10G10B10_UINT_PACK32
-            | F::A2R10G10B10_SINT_PACK32
             | F::R16_UINT
             | F::R16_SINT
             | F::R16G16_UINT
@@ -265,8 +258,6 @@ pub fn is_vk_integer(f: F) -> bool {
             | F::R32G32B32_SINT
             | F::R32G32B32A32_UINT
             | F::R32G32B32A32_SINT
-            | F::R64_UINT
-            | F::R64_SINT
     )
 }
 

@@ -15,17 +15,17 @@ use frame::backend::TargetRef;
 pub(crate) fn color_value(fmt: vk::Format, c: [f32; 4]) -> vk::ClearColorValue {
     use vk::Format as F;
     let uint_max = match fmt {
-        F::R8_UINT | F::R8G8_UINT | F::R8G8B8_UINT | F::R8G8B8A8_UINT => Some(u32::from(u8::MAX)),
-        F::R16_UINT | F::R16G16_UINT | F::R16G16B16_UINT | F::R16G16B16A16_UINT => Some(u32::from(u16::MAX)),
-        F::R32_UINT | F::R32G32_UINT | F::R32G32B32_UINT | F::R32G32B32A32_UINT | F::A2B10G10R10_UINT_PACK32 | F::A2R10G10B10_UINT_PACK32 | F::B8G8R8A8_UINT => Some(u32::MAX),
+        F::R8_UINT | F::R8G8_UINT | F::R8G8B8A8_UINT => Some(u32::from(u8::MAX)),
+        F::R16_UINT | F::R16G16_UINT | F::R16G16B16A16_UINT => Some(u32::from(u16::MAX)),
+        F::R32_UINT | F::R32G32_UINT | F::R32G32B32_UINT | F::R32G32B32A32_UINT | F::A2B10G10R10_UINT_PACK32 => Some(u32::MAX),
         _ => None,
     };
     if let Some(max) = uint_max {
         return vk::ClearColorValue { uint32: c.map(|v| to_uint(v, max)) };
     }
     let sint = match fmt {
-        F::R8_SINT | F::R8G8_SINT | F::R8G8B8_SINT | F::R8G8B8A8_SINT => Some((i32::from(i8::MIN), i32::from(i8::MAX))),
-        F::R16_SINT | F::R16G16_SINT | F::R16G16B16_SINT | F::R16G16B16A16_SINT => Some((i32::from(i16::MIN), i32::from(i16::MAX))),
+        F::R8_SINT | F::R8G8_SINT | F::R8G8B8A8_SINT => Some((i32::from(i8::MIN), i32::from(i8::MAX))),
+        F::R16_SINT | F::R16G16_SINT | F::R16G16B16A16_SINT => Some((i32::from(i16::MIN), i32::from(i16::MAX))),
         F::R32_SINT | F::R32G32_SINT | F::R32G32B32_SINT | F::R32G32B32A32_SINT => Some((i32::MIN, i32::MAX)),
         _ => None,
     };
