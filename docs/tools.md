@@ -414,6 +414,11 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   `START=boat SKIP_REPEAT=6 WORLD_SECS=135 PROF_AT="115 125"` for the boat deck). Offline:
   `python3 greenfield/tools/gpuprof/names.py names.tsv` (once, reads the shader store), then
   `python3 greenfield/tools/gpuprof/attr.py <run> [k] --names names.tsv [--top N] [--class REGEX]`.
+  For all profiled frames at once, or an A/B of two runs, use
+  `python3 greenfield/tools/gpuprof/compare.py <runA> [runB] --names names.tsv [--top N]`: it reports
+  mean ms/frame and, with two runs, B-A deltas by class, shader family and pass. It also adds the
+  `sync` class (barriers + descriptor copies), which sits outside `attr.py`'s op spans. The shader
+  classification lives in `classes.py`, shared by both tools.
 - **Where:** vkback `gpuprof.rs` (`gpuprof op/pipe/passdesc` lines in vk.log, greenfield/prison-perf 5998548cc),
   `greenfield/tools/gpuprof/`.
 - **Cost:** no extra run; the profiled frame waits for the GPU (one hitch); ~15k log lines per profiled frame.
