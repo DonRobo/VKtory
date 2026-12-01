@@ -4149,7 +4149,10 @@ impl Drop for VulkanBackend {
         // The helper writes the descriptor buffers freed below.
         self.aside_join();
         unsafe {
-            let _ = self.d.dev.device_wait_idle();
+            // Our queue, not the whole device: umem's bind thread owns the sparse queue and
+            // vkDeviceWaitIdle would race it (issue #38). umem's own drop waits for its binds
+            // before it frees the memory they name.
+            let _ = self.d.dev.queue_wait_idle(self.d.queue);
             self.vk.shutdown();
             for (_, p) in self.built.drain() {
                 self.d.dev.destroy_pipeline(p.pipeline, None);
