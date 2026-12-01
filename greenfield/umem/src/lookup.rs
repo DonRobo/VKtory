@@ -147,7 +147,8 @@ impl Lookup {
         unsafe { &*seg.add(i as usize % SEG_RECORDS) }
     }
 
-    unsafe fn set_slot(&self, w: &mut Writer, addr: u64, level: u32, value: u64) {
+    // SAFETY: node pointers come from this table and `Writer` is held by this thread
+    unsafe fn set_slot(&self, w: &mut Writer, addr: u64, level: u32, value: u64) { unsafe {
         let mut node = self.root;
         let mut l = 3;
         while l > level {
@@ -166,7 +167,7 @@ impl Lookup {
             l -= 1;
         }
         (*node)[idx(addr, level)].store(value, Release);
-    }
+    }}
 
     /// Enter a mapping. Returns the record index. The range must not overlap
     /// an entry that is still present (carve first).

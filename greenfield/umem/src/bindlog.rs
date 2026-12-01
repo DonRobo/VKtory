@@ -55,7 +55,8 @@ pub fn line(text: std::fmt::Arguments) {
 
 /// Debug-utils callback for VK_EXT_device_address_binding_report: one `va` line per report.
 pub(crate) unsafe extern "system" fn va_report(_sev: vk::DebugUtilsMessageSeverityFlagsEXT, ty: vk::DebugUtilsMessageTypeFlagsEXT,
-    data: *const vk::DebugUtilsMessengerCallbackDataEXT<'_>, _user: *mut std::ffi::c_void) -> vk::Bool32 {
+    // SAFETY: the Vulkan callback contract keeps `data` valid for this call
+    data: *const vk::DebugUtilsMessengerCallbackDataEXT<'_>, _user: *mut std::ffi::c_void) -> vk::Bool32 { unsafe {
     if !ty.contains(vk::DebugUtilsMessageTypeFlagsEXT::DEVICE_ADDRESS_BINDING) || data.is_null() { return vk::FALSE; }
     let d = &*data;
     let mut p = d.p_next as *const vk::BaseInStructure<'_>;
@@ -69,13 +70,14 @@ pub(crate) unsafe extern "system" fn va_report(_sev: vk::DebugUtilsMessageSeveri
     let th = th.name().unwrap_or("?");
     line(format_args!("va {kind} {:#x} {:#x} {oty:?} {h:#x}{internal} thread={th}", b.base_address, b.size));
     vk::FALSE
-}
+}}
 
 /// The messengers made by `attach`, by instance handle, destroyed by `detach` before the instance.
 static MESSENGERS: Mutex<Vec<(u64, ash::ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>> = Mutex::new(Vec::new());
 
 /// Registers `va_report` on an instance made with VK_EXT_debug_utils.
-pub(crate) unsafe fn attach(entry: &ash::Entry, instance: &ash::Instance) {
+// SAFETY: `entry` and `instance` outlive the messenger; the callback only reads its data
+pub(crate) unsafe fn attach(entry: &ash::Entry, instance: &ash::Instance) { unsafe {
     let du = ash::ext::debug_utils::Instance::new(entry, instance);
     let ci = vk::DebugUtilsMessengerCreateInfoEXT::default()
         .message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::INFO | vk::DebugUtilsMessageSeverityFlagsEXT::VERBOSE
@@ -85,13 +87,14 @@ pub(crate) unsafe fn attach(entry: &ash::Entry, instance: &ash::Instance) {
     if let Ok(m) = du.create_debug_utils_messenger(&ci, None) {
         crate::lockwait::lock(&MESSENGERS).unwrap_or_else(|p| p.into_inner()).push((vk::Handle::as_raw(instance.handle()), du, m));
     }
-}
+}}
 
-pub(crate) unsafe fn detach(instance: &ash::Instance) {
+// SAFETY: `instance` is valid until process teardown and the messenger was made with it
+pub(crate) unsafe fn detach(instance: &ash::Instance) { unsafe {
     let raw = vk::Handle::as_raw(instance.handle());
     let mut v = crate::lockwait::lock(&MESSENGERS).unwrap_or_else(|p| p.into_inner());
     v.retain(|(i, du, m)| { if *i == raw { du.destroy_debug_utils_messenger(*m, None); false } else { true } });
-}
+}}
 
 pub(crate) fn bind(start: u64, len: u64, bound: bool) {
     if let Some(m) = log() {
