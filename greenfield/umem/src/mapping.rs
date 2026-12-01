@@ -482,6 +482,11 @@ impl Memory {
 
     /// Makes the pool chunks `missing` (indices) of `size` bytes in `kind`, without the state lock:
     /// a VRAM pool spills to GTT write-combined when VRAM is full. On failure the ones made are freed.
+    /// # Safety
+    ///
+    /// The caller must reserve the indices in `missing` and keep the state lock discipline of
+    /// `Memory` (`can_grow` counts chunks entered by this call via `held`). Each returned raw chunk
+    /// must later be entered or freed with `free_raw_chunk`.
     unsafe fn make_pool_chunks(&self, missing: &[usize], kind: Kind, size: u64) -> Result<Vec<(usize, crate::RawChunk, Kind)>> {
         let mut made = Vec::with_capacity(missing.len());
         for &idx in missing {
@@ -491,7 +496,8 @@ impl Memory {
             // the other test, counts the memory at once.)
             let pending = made.iter().filter(|m: &&(usize, crate::RawChunk, Kind)| m.2 == kind).count() as u64 * size;
             let got = if self.can_grow(kind, size + pending) {
-                self.make_chunk(kind, size).map(|r| (r, kind))
+                // SAFETY: the index was reserved and the growth check above passed for this chunk.
+                unsafe { self.make_chunk(kind, size) }.map(|r| (r, kind))
             } else {
                 Err(Error::OutOfMemory(kind))
             };
@@ -499,7 +505,8 @@ impl Memory {
                 Err(Error::OutOfMemory(_)) if kind == Kind::Vram && self.has_kind(Kind::GttWriteCombined) => {
                     self.log(&format!("VRAM full ({} MiB held), spilling pool chunk {idx} ({} MiB) to GTT write-combined",
                         self.held[0].load(Relaxed) >> 20, size >> 20));
-                    self.make_chunk(Kind::GttWriteCombined, size).map(|r| (r, Kind::GttWriteCombined))
+                    // SAFETY: the same reserved index, now priced against the GTT-WC budget.
+                    unsafe { self.make_chunk(Kind::GttWriteCombined, size) }.map(|r| (r, Kind::GttWriteCombined))
                 }
                 other => other,
             };
@@ -507,7 +514,8 @@ impl Memory {
                 Ok((raw, k)) => made.push((idx, raw, k)),
                 Err(e) => {
                     for (_, raw, _) in made {
-                        self.free_raw_chunk(raw);
+                        // SAFETY: `raw` was made by `make_chunk` above and is not in flight yet.
+                        unsafe { self.free_raw_chunk(raw) };
                     }
                     return Err(e);
                 }

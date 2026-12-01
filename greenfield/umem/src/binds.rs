@@ -163,7 +163,13 @@ impl Order {
         Ok(Order { tl, queued: 0.into(), taken: 0.into(), dirty: false.into(), outbox: Mutex::new(VecDeque::new()), sending: Mutex::new(()), reader: 0.into(), reader_submitted: 0.into(), reader_reserved: 0.into(), sender: Default::default() })
     }
 
-    pub(crate) unsafe fn destroy(&self, device: &ash::Device) { device.destroy_semaphore(self.tl, None); }
+    /// # Safety
+    ///
+    /// `device` must be the one that made `self.tl`, and no queue may still use the semaphore.
+    pub(crate) unsafe fn destroy(&self, device: &ash::Device) {
+        // SAFETY: `tl` came from `device.create_semaphore` and the caller has drained the queues.
+        unsafe { device.destroy_semaphore(self.tl, None) };
+    }
 
     /// Binds were queued, or a flush prepared (under the state lock): the sender thread, if there is
     /// one, takes them (`Memory::start_bind_sender`; unpark is a lock-free flag, no wait).
@@ -543,12 +549,19 @@ impl Memory {
     /// Chunks whose memory is kept for the GPU (`bury`), not freed yet (tests, diagnostics).
     pub fn buried(&self) -> usize { crate::lockwait::lock(&self.state).unwrap().graveyard.len() }
 
-    /// Teardown: everything buried is freed (the device is idle).
+    /// Teardown: everything buried is freed.
+    ///
+    /// # Safety
+    ///
+    /// The device must be idle: no submission may still use these buffers or memories. `st` must be
+    /// the state this `Order` was made with.
     pub(crate) unsafe fn reap_all(&self, st: &mut State) {
         for d in st.graveyard.drain(..) {
-            libc::close(d.fd);
-            self.device.destroy_buffer(d.buffer, None);
-            self.device.free_memory(d.memory, None);
+            // SAFETY: `d.fd` was returned by `memfd_create` and is not used by another owner here.
+            unsafe { libc::close(d.fd) };
+            // SAFETY: both handles were made by `self.device` and the device is idle per contract.
+            unsafe { self.device.destroy_buffer(d.buffer, None) };
+            unsafe { self.device.free_memory(d.memory, None) };
         }
     }
 }

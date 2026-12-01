@@ -147,11 +147,18 @@ impl Lookup {
         unsafe { &*seg.add(i as usize % SEG_RECORDS) }
     }
 
+    /// # Safety
+    ///
+    /// The caller must have carved `[addr, addr + PAGE)` out of this table first and keep `w.nodes`
+    /// alive until they are installed by `commit`: the internal nodes this walk stores point into
+    /// that vector. `self.root` and the nodes reached from it belong to this table.
     unsafe fn set_slot(&self, w: &mut Writer, addr: u64, level: u32, value: u64) {
         let mut node = self.root;
         let mut l = 3;
         while l > level {
-            let slot = &(*node)[idx(addr, l)];
+            // SAFETY: `node` is this table's root or a node stored by an earlier iteration, and its
+            // slot is dereferenced only while `w` keeps the node storage alive.
+            let slot = unsafe { &(*node)[idx(addr, l)] };
             let v = slot.load(Relaxed);
             if v != 0 && v & 1 == 0 {
                 node = v as *mut Node;
@@ -165,7 +172,9 @@ impl Lookup {
             }
             l -= 1;
         }
-        (*node)[idx(addr, level)].store(value, Release);
+        // SAFETY: `node` is the table-owned leaf reached by the walk above, alive in `w.nodes` or
+        // already installed in a segment.
+        unsafe { (*node)[idx(addr, level)].store(value, Release) };
     }
 
     /// Enter a mapping. Returns the record index. The range must not overlap
