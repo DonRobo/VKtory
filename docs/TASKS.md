@@ -1263,18 +1263,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   (`crates/victory-hle/src/modules/lifecycle.rs` and the window module); then find what still holds the class
   (a previous Wine process or wineserver state after a reset, a second instance in the same prefix).
 
-### Held work can name an object whose id the title already reused
-- **Goal:** GPU work the renderer holds back (behind a remap or a wait) runs with the objects it was recorded
-  against, as on the console, even when the title destroys an object and makes a new one with the same id meanwhile.
-- **Known (Seen on: main 816f48b23 by code read; counted on branch greenfield/holdfrees b340e1f94, house validation
-  run, 2026-12-01):** vkback keys resources, views and pipelines by the title's object id and destroys at the GONE
-  event. Held work recorded before a GONE that runs after it, once the id is made again, gets the new object (or
-  makes the old one again). The holdfrees branch holds such releases back and counts the case: "an object id is
-  made again while held work before its release may name the old object" fired 19 times (1,085 releases held, the
-  longest 1.9 s). On main the same case passes silently.
-- **Start:** `vkback/src/live.rs` (object table, `obj`, GONE handling); key held work's object references by
-  (id, generation) or resolve them at record time; the holdfrees branch's `live/frees.rs` has the counter.
-
 ### Renderer failure handling
 - **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
   title waiting forever; a failed submit without device loss cannot leave a fence value that is never reached.

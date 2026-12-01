@@ -108,15 +108,16 @@ const C_UNKNOWN: usize = 8;
 /// Reads into pages of a remap under way (`check`), by the path that resolved the address:
 /// memory-copy source, memory-copy destination, texture fill, other title spans (`TitleMemory::locate_span`:
 /// buffer views and arguments through `span`, landings, exact copies, write-backs), descriptor write.
-/// The index slots read at Execute do not go through `check`: they are not counted here.
-/// Splitting by path is the first step toward the queue split (rule 32): it says which work races
-/// with a remap before the queue identity is threaded through the protocol.
-pub static INFLIGHT_READS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+/// The index slots read at Execute now go through `check` too (the words the GPU reads at that
+/// Execute). Splitting by path is the first step toward the queue split (rule 32): it says which work
+/// races with a remap before the queue identity is threaded through the protocol.
+pub static INFLIGHT_READS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 pub const COPY_SRC: usize = 0;
 pub const COPY_DST: usize = 1;
 pub const FILL: usize = 2;
 pub const SPAN: usize = 3;
 pub const DESC: usize = 4;
+pub const SLOT: usize = 5;
 
 /// How long the renderer waits for one remap before it goes on without it (loud: rule 32). A remap
 /// takes 0.1-50 ms; seconds mean the remapper is stuck (or blocked behind the renderer).
@@ -322,7 +323,7 @@ pub fn report() -> String {
     };
     let released = c(C_RELEASED);
     format!(
-        "page mappings: applied ahead of their queue position {} ({} pages), reads of pages mapped from the future {} ({} pages); deferred remaps released {} (release to done {:.1} ms total, {:.2} ms each, longest {:.1} ms, over 50 ms {}: only their queue waits; renderer blocked on one at a present {:.1} ms, longest {:.1} ms, given up {}; reads while a remap was under way {}), registered not reached {} (deferred {}), reached but never registered {}; inflight by path: copy-src {}, copy-dst {}, fill {}, other spans {}, descriptor {})",
+        "page mappings: applied ahead of their queue position {} ({} pages), reads of pages mapped from the future {} ({} pages); deferred remaps released {} (release to done {:.1} ms total, {:.2} ms each, longest {:.1} ms, over 50 ms {}: only their queue waits; renderer blocked on one at a present {:.1} ms, longest {:.1} ms, given up {}; reads while a remap was under way {}), registered not reached {} (deferred {}), reached but never registered {}; inflight by path: copy-src {}, copy-dst {}, fill {}, other spans {}, descriptor {}, slot {})",
         c(C_AHEAD),
         c(C_AHEAD_PAGES),
         c(C_READS),
@@ -344,6 +345,7 @@ pub fn report() -> String {
         INFLIGHT_READS[FILL].load(Relaxed),
         INFLIGHT_READS[SPAN].load(Relaxed),
         INFLIGHT_READS[DESC].load(Relaxed),
+        INFLIGHT_READS[SLOT].load(Relaxed),
     )
 }
 
