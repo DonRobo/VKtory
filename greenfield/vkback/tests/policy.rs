@@ -2,7 +2,7 @@
 //! root has it): rule 4 (file size), rule 2 (every env toggle is registered), rule 25 (the tape) and
 //! rule 3 for the unix call codes (`unix_call_codes_come_from_codes_rs`).
 //!
-//! Both run over the Rust sources of `ROOTS`. Their data lives in `greenfield/tools/policy/`:
+//! The toggle walk runs over all Rust sources (`ROOTS`); the size check keeps its narrower `SIZE_ROOTS`. Their data lives in `greenfield/tools/policy/`:
 //! - `oversize.txt`: files over the 1,500-line limit, each with the count it had when listed.
 //!   A listed file fails when it grows past that count, an unlisted one when it passes 1,500.
 //!   An entry with ` -- reason` is an exception (one responsibility too large to split, rule 4).
@@ -23,7 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Source trees the checks cover, relative to the repository root.
-const ROOTS: &[&str] = &["greenfield", "crates/victory-gpu", "crates/victory-hle"];
+const ROOTS: &[&str] = &["greenfield", "crates", "apps"];
+/// The size check keeps its old roots: this change is only about the toggle walk.
+const SIZE_ROOTS: &[&str] = &["greenfield", "crates/victory-gpu", "crates/victory-hle"];
 const WARN_LINES: usize = 800;
 const FAIL_LINES: usize = 1500;
 const PREFIXES: &[&str] = &["VICTORY_", "VKB_", "UMEM_"];
@@ -45,7 +47,7 @@ fn entries(text: &str) -> impl Iterator<Item = &str> {
     text.lines().map(|l| l.split('#').next().unwrap().trim()).filter(|l| !l.is_empty())
 }
 
-fn sources() -> Vec<(String, String)> {
+fn sources_roots(roots: &[&str]) -> Vec<(String, String)> {
     fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
@@ -63,11 +65,15 @@ fn sources() -> Vec<(String, String)> {
     }
     let root = repo_root();
     let mut out = vec![];
-    for r in ROOTS {
+    for r in roots {
         walk(&root.join(r), &root, &mut out);
     }
     out.sort();
     out
+}
+
+fn sources() -> Vec<(String, String)> {
+    sources_roots(ROOTS)
 }
 
 /// The lines of `text` that are not tests.
@@ -125,7 +131,7 @@ fn file_size() {
         .collect();
     let mut failures = vec![];
     let mut seen = BTreeSet::new();
-    let mut sizes: Vec<(usize, String)> = sources().iter().map(|(rel, t)| (code_lines(rel, t), rel.clone())).collect();
+    let mut sizes: Vec<(usize, String)> = sources_roots(SIZE_ROOTS).iter().map(|(rel, t)| (code_lines(rel, t), rel.clone())).collect();
     sizes.sort_by(|a, b| b.cmp(a));
     for (n, rel) in &sizes {
         if let Some(&max) = listed.get(rel) {

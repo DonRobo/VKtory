@@ -1,5 +1,4 @@
-# Toggle registry (AGENTS.md rule 2): every environment variable the code under greenfield/ and
-# crates/victory-gpu reads, one per line: NAME KIND [runtime] [note]. Checked by
+# Toggle registry (AGENTS.md rule 2): every environment variable the code under greenfield/, crates/ and apps/ reads, one per line: NAME KIND [runtime] [note]. Checked by
 # greenfield/vkback/tests/policy.rs (`cargo test` in greenfield/vkback): a variable read but not
 # listed fails, and so does an entry no code reads.
 #
@@ -21,6 +20,57 @@
 #   external  set by someone else (the system, Mesa, RenderDoc, cargo)
 #   gpu       victory-gpu toggle not reviewed yet for the vkback path (most serve the D3D12 path)
 #   option    a kept user option (not removed when an A/B ends): a setting the user chooses, off by default
+
+# --- crates/victory-core, victory-formats, victory-loader, victory-shader, apps (TASKS "Every crate's switches")
+
+
+# --- crates/victory-core, victory-formats, victory-loader, victory-shader, apps (TASKS "Every crate's switches")
+LOCALAPPDATA path
+RUST_LOG external
+TARGET path
+VICTORY_BCPACK_TABLES path
+VICTORY_CACHE_DIR path
+VICTORY_CLZERO_ASK debug
+VICTORY_CONFIG path
+VICTORY_CONSOLE_DXC test
+VICTORY_CRASH_SAVE debug
+VICTORY_D3D12_DEBUG debug
+VICTORY_DATA_DIR path
+VICTORY_DESC_WHY debug
+VICTORY_DIFF_ONLY test
+VICTORY_DUMP_MATCH test
+VICTORY_DXIL test
+VICTORY_EMIT_DUMP test
+VICTORY_FAIL_DUMP test
+VICTORY_GAME_DIR path
+VICTORY_GROUP_SYNC debug
+VICTORY_HOST_MAX_WAVE test
+VICTORY_HOST_RDNA test
+VICTORY_LOG debug
+VICTORY_PAIRS test
+VICTORY_PATCH_CLZERO debug
+VICTORY_PATCH_WAITS debug
+VICTORY_PC_DXC debug
+VICTORY_POKE debug
+VICTORY_POOL_NO_ASSERT debug
+VICTORY_POOL_SITES debug
+VICTORY_PROBE test
+VICTORY_PROFILE debug
+VICTORY_RDNA_FLOAT debug
+VICTORY_SHADER_CENSUS debug
+VICTORY_SHADER_LOOP_LIMIT tune
+VICTORY_SHADER_OPT tune
+VICTORY_SHADER_SOURCE_HASH debug
+VICTORY_SHADER_SWITCHES debug
+VICTORY_SKIP_CPU_CHECK debug
+VICTORY_STACKS debug
+VICTORY_STACKS_REGS tune
+VICTORY_TEST_TITLES test
+VICTORY_TRANSLATE_ONLY test
+VICTORY_WARM_SECONDS test
+VICTORY_WARP test
+VICTORY_WATCH test
+VICTORY_WAVE_WHY debug
 
 # --- greenfield: vkback, vkback-unix, umem
 VKB_STRICT             option 1 = every rule-32 error (umem loud.rs, victory-hle loud.rs) aborts with its line and a stack; gates run once per branch with it (AGENTS.md rule 32d)
