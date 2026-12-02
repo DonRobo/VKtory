@@ -534,8 +534,6 @@ pub struct VulkanBackend {
     /// Live: textures by console tiling (linear, swizzled, XOR host-rendered, other, XOR from title memory) at creation.
     pub tex_tiling: [u64; 5],
     pub(crate) tex_in_place: imgmake::InPlace,
-    /// SRVs of console-linear textures with mips: views naming one level vs several.
-    pub(crate) mip_views: (u64, u64),
     /// The pipeline cache (saved under ~/.cache/victory/vkback, `pipejob`), and when it was last
     /// saved with how many pipelines built then.
     pcache: vk::PipelineCache,
@@ -876,7 +874,6 @@ impl VulkanBackend {
                 inflight_temps: vec![],
                 tex_tiling: [0; 5],
                 tex_in_place: Default::default(),
-                mip_views: (0, 0),
                 pcache: vk::PipelineCache::null(),
                 pcache_path: None,
                 pcache_off: None,

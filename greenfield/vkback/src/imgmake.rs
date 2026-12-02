@@ -19,6 +19,8 @@ pub(crate) const LINEAR_SKIP_REASONS: [&str; 18] = [
 pub(crate) struct InPlace {
     pub(crate) made: u64,
     pub(crate) skips: [u64; LINEAR_SKIP_REASONS.len()],
+    /// SRVs of console-linear textures with mips: views naming one level vs several.
+    pub(crate) mip_views: (u64, u64),
 }
 
 impl VulkanBackend {
