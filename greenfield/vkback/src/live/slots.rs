@@ -67,6 +67,9 @@ impl Live {
 
     fn slot_reads_inner(&mut self, slots: &[SlotRead], seq: u64) {
         self.ev_counts[4] += slots.len() as u64;
+        // The descriptor words the GPU reads at this Execute: a remap changing that page is the
+        // own-queue race the map-order counter was missing (PR #128's follow-up). One lock for all.
+        crate::maporder::check_all(slots.iter().filter(|r| r.addr & DEDUPED == 0).map(|r| r.addr), 12, crate::maporder::SLOT);
         let (ps, pe) = self.be.primary_view_heap();
         self.slot_cache.set_primary(ps, pe);
         let tracing = self.trace.is_some();

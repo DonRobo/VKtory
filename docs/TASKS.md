@@ -900,8 +900,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   review (#36, 2026-12-01). Check what of it a run still reaches, then delete it (or keep only what vkback calls).
 - **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
 
-### victory-hle's switches in the toggle inventory
-- **Goal:** every environment switch victory-hle reads is in `greenfield/tools/policy/toggles.txt` with its owner,
+### Every crate's switches in the toggle inventory
+- **Goal:** every environment switch any crate reads (victory-hle, victory-shader, victory-formats, victory-loader,
+  apps) is in `greenfield/tools/policy/toggles.txt` with its owner,
   reason and removal at its definition, and the policy test enforces it (AGENTS.md rule 2).
 - **Known:** the toggle walk in `greenfield/vkback/tests/policy.rs` covers only `greenfield` and
   `crates/victory-gpu` (`ROOTS`), so victory-hle's switches (`VICTORY_DSP_*`, `VICTORY_XMA_DUMP`,
@@ -909,7 +910,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   listing one fails the test because nothing in `ROOTS` reads it (issue #65). Seen on: 2e913f9d3 (main, counted).
   Since PR #79 the walk covers victory-hle and its 28 switches are listed, so a new one can't slip in unlisted.
   Most definitions give a reason but no owner or removal condition yet.
-- **Next:** give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
+  The walk still leaves out `crates/victory-shader`, `crates/victory-formats`, `crates/victory-loader` and `apps`:
+  about 20 switches read there are not in `toggles.txt` (`VICTORY_WAVE_WHY`, `VICTORY_SHADER_OPT`,
+  `VICTORY_RDNA_FLOAT`, `VICTORY_BCPACK_TABLES`, ...), so a new one there passes the test unlisted (PR #182's
+  `VICTORY_BC7_DICTIONARY` did). A check that passes while the rule it guards is broken. Seen on: fbf3e9da3.
+- **Next:** add those crates to `ROOTS` (as PR #223 did for the size check) and list or delete what that finds. Then give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
   `ab` ones whose question looks answered (default on, `0` turns off): `VICTORY_MAP_LEAN`, `VICTORY_SECTION_WINDOW`,
   `VICTORY_INPLACE_COMMIT`, `VICTORY_PORT_CONSTANTS`, `VICTORY_DSP_CONVOLVE`. `VICTORY_DSP_GAIN` falls back to its
   default when the value does not parse, which rule 2 now forbids, and it tunes a constant (rule 9b).

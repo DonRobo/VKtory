@@ -151,6 +151,10 @@ impl Live {
                 self.gpuprof = true;
                 self.frec_window = arm.start;
             }
+            // An in-place texcheck pass compares its buffered readbacks here, once the GPU is done.
+            for line in self.be.texcheck_inplace_poll() {
+                (self.log)(&line);
+            }
             // `<shot>.texcheck`: the texture contents against title memory now (`texcheck`).
             let tc = base.with_extension("texcheck");
             if tr & crate::triggers::TEXCHECK != 0 && tc.exists() {
