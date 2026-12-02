@@ -1398,6 +1398,25 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
 /// refresh, around its unmapped pages (run 54: 300 such ranges, 570 MB
 /// copied a frame for them, 255 copies a frame reading around holes).
 /// `VICTORY_GUARD_HOLES=0` looks at the first address only, as before.
+/// `VirtualQuery` region sizes seen by `live_title_block`'s `is_view` calls since the last stats
+/// line, bucketed: <64 KiB, <1 MiB, <16 MiB, <1 GiB, <8 GiB, >=8 GiB. #208: a placeholder spanning
+/// many GiB makes Wine walk the region, which would explain ~100 us per call.
+pub(crate) static ISVIEW_REGIONS: [std::sync::atomic::AtomicU64; 6] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+
+thread_local! {
+    /// Whether the current thread is in `live_title_block` (the other `is_view` callers do not count).
+    static ISVIEW_LIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn region_bucket(size: usize) -> usize {
+    const K: usize = 1024;
+    const M: usize = 1024 * K;
+    const G: usize = 1024 * M;
+    if size < 64 * K { 0 } else if size < M { 1 } else if size < 16 * M { 2 }
+    else if size < G { 3 } else if size < 8 * G { 4 } else { 5 }
+}
+
 fn is_view(start: usize, end: usize) -> bool {
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_MAPPED, MEMORY_BASIC_INFORMATION, VirtualQuery,
@@ -1416,6 +1435,9 @@ fn is_view(start: usize, end: usize) -> bool {
         let n = unsafe { VirtualQuery(at as *const _, &mut info, size_of_val(&info)) };
         if n == 0 {
             return false;
+        }
+        if ISVIEW_LIVE.get() {
+            ISVIEW_REGIONS[region_bucket(info.RegionSize)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         if info.Type == MEM_MAPPED {
             return true;
