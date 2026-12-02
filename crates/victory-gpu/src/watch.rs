@@ -1071,6 +1071,11 @@ struct Guards {
     /// Blocks that were absent and turned out to be other memory than views
     /// when something was there again: never guarded, copied every time.
     foreign: BTreeSet<usize>,
+    /// Blocks `is_view` has answered yes for. A live guard that faults is guarded again a few frames
+    /// later; asking Windows for the same block every time made #141's filter the pause the title
+    /// reported on #171. Cleared when the title unmaps or frees the range (the only way a block can
+    /// stop being title memory), so the crash fix #141 brought stays in force.
+    known_view: Blocks,
     /// Blocks (first, past the last) the kernel writes now
     /// ([`kernel_writing`]), and blocks the runtime has unmapped in a change
     /// not yet done ([`title_memory_unmapping`]). Not in the sets above, and
@@ -1170,6 +1175,7 @@ static GUARDS: Mutex<Guards> = Mutex::new(Guards {
     absent: Blocks::new(),
     held: Blocks::new(),
     foreign: BTreeSet::new(),
+    known_view: Blocks::new(),
     kernel: Vec::new(),
     changing: Vec::new(),
     aliased: Blocks::new(),
@@ -2199,6 +2205,12 @@ pub fn title_memory_unmapping(at: usize, len: usize) {
             _ => g.changing.push((first, last)),
         }
     }
+    // A block this range made known as a view must be asked again after the unmapping: the address
+    // may come back as something else (the Wine stacks #139 are exactly such a reuse).
+    let known: Vec<usize> = g.known_view.range(at / BLOCK..at.saturating_add(len).div_ceil(BLOCK)).collect();
+    for block in known {
+        g.known_view.remove(block);
+    }
     let blocks: Vec<usize> = g.protected.range(at / BLOCK..at.saturating_add(len).div_ceil(BLOCK)).collect();
     for block in blocks {
         g.protected.remove(block);
@@ -2246,6 +2258,10 @@ pub fn title_memory_freed(at: usize, len: usize) {
     let foreign: Vec<usize> = g.foreign.range(first..end).copied().collect();
     for block in foreign {
         g.foreign.remove(&block);
+    }
+    let known: Vec<usize> = g.known_view.range(first..end).collect();
+    for block in known {
+        g.known_view.remove(block);
     }
     // (Memory that is still a view is not freed by that call, which fails:
     // it must not stay read-only.)
