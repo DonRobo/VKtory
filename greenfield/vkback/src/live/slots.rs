@@ -147,6 +147,18 @@ impl Live {
                         if res != 0 && !self.known.contains(&res) {
                             ensure_obj(&self.objects, &mut self.known, &mut self.created, &mut self.stats, &mut self.be, res, seq);
                         }
+                        // TASKS "Destroy order": a list that runs after the GONE event must not read a
+                        // slot naming the old object. Count it with the age so a stale record the shader
+                        // never samples can be told from a destroy applied ahead of an earlier list.
+                        if res != 0
+                            && self.objects.get(res, seq).is_none()
+                            && let Some(gone) = self.objects.latest(res).and_then(|o| o.gone)
+                        {
+                            self.stats.destroyed_slot_reads += 1;
+                            self.be.note("slot read names a resource destroyed before this list", || {
+                                format!("res {res:#x} gone at {gone}, read at {seq} ({} events earlier)", seq.saturating_sub(gone))
+                            });
+                        }
                     }
                     true
                 }

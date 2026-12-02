@@ -166,6 +166,8 @@ pub struct LiveStats {
     pub textures_empty: u64,
     /// Slots written again after a texture-room refusal (`VulkanBackend::retry_slots`).
     pub slots_retried: u64,
+    /// A list read a slot naming a resource the title had already destroyed (`live/slots.rs`).
+    pub destroyed_slot_reads: u64,
 }
 
 pub struct Live {
