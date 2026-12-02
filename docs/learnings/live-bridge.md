@@ -2,6 +2,10 @@
 
 ## Current state (2026-11-27)
 
+- Live event kinds and call entry numbers share `greenfield/vicrec/src/wire.rs` with the
+  Windows recorder. Both targets compile that definition, so one side cannot assign a number
+  independently of the other.
+
 - **Renderer failure:** the PE fence watcher receives a stopped-renderer result from
   `OP_LIVE_DONE`. It closes the Unix call gate before ending the process with status 6.
   The renderer writes the reason to the run log. Tested under Proton with an unusable shader

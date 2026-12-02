@@ -135,7 +135,6 @@ XDG_CACHE_HOME                   external
 VICTORY_ASK_NORESET                      gpu
 VICTORY_BVH_BOUNDS                       gpu
 VICTORY_BVH_FENCES                       gpu
-VICTORY_COPY_BESIDE                      gpu
 VICTORY_DISPLAY_MODE                     gpu
 VICTORY_F16_NEAREST                      gpu
 VICTORY_FAST_CORES                       gpu
@@ -163,7 +162,6 @@ VICTORY_SHADER_FRESH                     gpu
 VICTORY_SHADER_KEY                       gpu
 VICTORY_SHADER_SAVE                      gpu
 VICTORY_DESERIALIZE_CENSUS               debug  <dir>: 0x1c8/0x218 descriptions vs pipelines made the normal way later (deserialize.rs, loosepipe)
-VICTORY_STORE_BESIDE                     gpu
 VICTORY_STRICT_JOINS                     gpu
 VICTORY_SYNC_FINE                        gpu
 VICTORY_TAKE_PARTS                       gpu
@@ -182,7 +180,6 @@ VICTORY_WAVE_DEEP_SKIPS                  gpu
 VICTORY_WAVE_LOCAL                       gpu
 VICTORY_WAVE_OWN_BITS                    gpu
 VICTORY_WAVE_WIDE                        gpu
-VICTORY_WRITE_SITES                      gpu
 
 # --- crates/victory-hle (walked since the policy test's ROOTS includes it)
 # Listed so the walk sees them; most definitions give a reason but not yet an owner and a removal

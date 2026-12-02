@@ -449,14 +449,15 @@ pub(crate) extern "system" fn copy_simple(_this: This, count: u32, dst: u64, src
     let len = u64::from(count) * step;
     if dst != 0 && src != 0 {
         // SAFETY: both ranges are descriptor slots the title owns.
-        #[cfg(windows)]
         unsafe {
-            crate::titlewrite::put(dst as *mut u8, src as *const u8, len as usize)
-        };
-        // SAFETY: as above.
-        #[cfg(not(windows))]
-        unsafe {
-            std::ptr::copy(src as *const u8, dst as *mut u8, len as usize)
+            let (to, from, n) = (dst as *mut u8, src as *const u8, len as usize);
+            // Records the title copies onto themselves are left as they are: no write, so no
+            // fault on a guarded page (`VICTORY_SAME_RECORDS=0`: always copy).
+            let same = crate::toggled!("VICTORY_SAME_RECORDS")
+                && std::slice::from_raw_parts(to.cast_const(), n) == std::slice::from_raw_parts(from, n);
+            if !same {
+                std::ptr::copy(from, to, n);
+            }
         };
         #[cfg(windows)]
         for i in 0..u64::from(count) {
@@ -571,7 +572,6 @@ pub(crate) extern "system" fn create_heap(
         desc,
         start,
         memory,
-        #[cfg(windows)]
         #[cfg(windows)]
         written: (placed && visible)
             .then(|| crate::watch::track(start as usize, size as usize, true))
