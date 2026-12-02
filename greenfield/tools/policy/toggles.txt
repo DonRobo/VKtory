@@ -61,7 +61,6 @@ VKB_TEXTURE_SWEEP      ab     texture sweep (texture code)
 VKB_TRACE              debug
 VKB_TRANSLATE_DIR      path
 VKB_WATCH              debug  ranges (may be empty); with it <shot>.watch arms ranges and per-op frames during a run (watch.rs)
-VKB_WATCHMEM           debug
 VKB_WATCH_BIND         debug
 VKB_WATCH_PIPELINE     debug
 VKB_WATCH_ROOT_AT      debug  only ops with a root view at these addresses are saved, before and after (dump.rs watch_roots, struct-writer)
