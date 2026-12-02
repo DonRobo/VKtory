@@ -26,7 +26,17 @@ impl VulkanBackend {
         if rd.flags & 7 != 0 {
             return None;
         }
-        let id = self.targets.at(address)?;
+        // Probe (PR #130's follow-up): a view placed over pages two GPU-written targets share,
+        // whether or not one is registered at this exact address.
+        if let Some(tm) = self.tm.as_ref() {
+            let len = frame::texture::console_layout(rd).map(|l| l.size).unwrap_or(4);
+            let mut pieces = vec![];
+            tm.m.pieces(address, len, &mut pieces);
+            if pieces.iter().any(|p| self.alias_shared_pages.contains(&p.backing)) {
+                self.alias_cross_reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let Some(id) = self.targets.at(address) else { return None };
         let t = self.images.get(&id)?;
         let bpp = fmt::dxgi(rd.format, false)?.1;
         let same = t.desc.width == rd.width && t.desc.height == rd.height && t.desc.depth_or_array == rd.depth_or_array && t.desc.mip_levels() == rd.mip_levels() && t.desc.dimension == rd.dimension && t.bpp == bpp && !t.depth;

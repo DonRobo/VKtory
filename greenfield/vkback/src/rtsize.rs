@@ -104,6 +104,30 @@ impl VulkanBackend {
         (count, mb(bytes))
     }
 
+    /// Physical page -> GPU-written target id, refreshed at the stats line for `alias_at`'s probe.
+    pub(crate) fn refresh_alias_probe(&mut self) {
+        self.alias_backing.clear();
+        self.alias_shared_pages.clear();
+        let Some(tm) = self.tm.as_ref() else { return };
+        for (id, img) in &self.images {
+            if img.desc.flags & 7 == 0 || !self.arena_of.contains_key(&img.image) {
+                continue;
+            }
+            let Some(a) = self.targets.own(*id).filter(|&a| a != 0) else { continue };
+            let len = frame::texture::console_layout(&img.desc).map(|l| l.size).unwrap_or_else(|| img_bytes(img));
+            let mut pieces = vec![];
+            tm.m.pieces(a, len, &mut pieces);
+            for p in pieces {
+                if let Some(&other) = self.alias_backing.get(&p.backing)
+                    && other != *id
+                {
+                    self.alias_shared_pages.insert(p.backing);
+                }
+                self.alias_backing.insert(p.backing, *id);
+            }
+        }
+    }
+
     /// The census line (memory report, every few seconds: never per frame).
     pub(crate) fn rtsize_report(&self) -> String {
         let started = std::time::Instant::now();
