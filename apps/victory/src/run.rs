@@ -175,7 +175,7 @@ pub fn run(
         // SAFETY: the image stays mapped, and nothing of it has run yet.
         unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
     }
-    // Renderer port #2 (VICTORY_PORT_DESCRIPTORS=1): the title's stores of
+    // Renderer port #2 (on by default; VICTORY_PORT_DESCRIPTORS=0 turns it off): the title's stores of
     // descriptor records tell the layer their slots.
     #[cfg(windows)]
     if execute && victory_hle::port_descriptors::on() {

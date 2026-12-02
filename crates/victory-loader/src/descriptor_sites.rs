@@ -1,4 +1,4 @@
-//! Renderer port #2 (`VICTORY_PORT_DESCRIPTORS=1`, read in `victory-gpu`'s
+//! Renderer port #2 (on by default, `VICTORY_PORT_DESCRIPTORS=0` turns it off; read in `victory-gpu`'s
 //! `port_descriptors`): the title's own code that copies descriptor records
 //! into its shader-visible heap as bytes tells the layer which slots it wrote.
 //!

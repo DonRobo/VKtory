@@ -1,7 +1,7 @@
 //! Renderer port #2: the title's writes of descriptor records into its
 //! shader-visible heap say which slots they wrote, and the per-frame look at
-//! every changed heap page goes (`VICTORY_PORT_DESCRIPTORS=1`, off by
-//! default; read in [`on`]).
+//! every changed heap page goes (on by default; `VICTORY_PORT_DESCRIPTORS=0`
+//! turns it off; read in [`on`]).
 //!
 //! What the title does (<title exe>; `victory-loader`'s
 //! `descriptor_sites` has the code): its placed shader-visible view heap is
@@ -41,7 +41,7 @@ use std::sync::atomic::{AtomicPtr, AtomicU8, AtomicU64, AtomicUsize, Ordering::{
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     // Read once, here: the switch of renderer port #2.
-    *ON.get_or_init(|| std::env::var("VICTORY_PORT_DESCRIPTORS").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| std::env::var("VICTORY_PORT_DESCRIPTORS").map_or(true, |v| v.trim() != "0"))
 }
 
 /// What the patched stores read (`victory_loader::descriptor_sites`,
@@ -437,7 +437,7 @@ pub(crate) fn line(frames: f64) {
     ALL[1].fetch_add(ours, Relaxed);
     ALL[2].fetch_add(pages, Relaxed);
     if !working() {
-        tracing::info!("renderer port 2 (VICTORY_PORT_DESCRIPTORS=1): not working, no store of the title's was patched");
+        tracing::info!("renderer port 2 (VICTORY_PORT_DESCRIPTORS): not working, no store of the title's was patched");
         return;
     }
     let writers = {
@@ -447,7 +447,7 @@ pub(crate) fn line(frames: f64) {
         v.iter().take(6).map(|(w, n)| format!("{w} {n}")).collect::<Vec<_>>().join(", ")
     };
     tracing::info!(
-        "renderer port 2 (VICTORY_PORT_DESCRIPTORS=1) per frame: {:.0} slots told (of them {:.0} marked by our calls, the rest by the title's {} patched stores) in {:.1} takings, {:.3} ms taking; \
+        "renderer port 2 (VICTORY_PORT_DESCRIPTORS) per frame: {:.0} slots told (of them {:.0} marked by our calls, the rest by the title's {} patched stores) in {:.1} takings, {:.3} ms taking; \
          of the title's memcpy/memmove calls into the heap {:.0}, {:.0} records they marked; fallback: {:.1} pages looked at whole, {:.2} view records no store told of ({:.2} of them of draws' tables), {:.0} other records changed, {:.1} told and not taken yet, {:.2} ms; \
          since the start: {} slots told ({} by our calls), {} pages looked at, {} view records missed; their writers: {}",
         taken as f64 / frames,
