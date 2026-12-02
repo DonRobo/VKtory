@@ -1,5 +1,11 @@
 # VKtory
 
+> **This is the continuation fork:** https://github.com/TheRifai/VKtory. The original
+> `vktory6/VKtory` repository went offline in December 2026; this fork carries its history (`main`
+> is at the last public commit) and is where work continues. Please open issues, pull requests and
+> discussions here, not at the old address. The original maintainers and contributors are credited
+> in [CREDITS.md](CREDITS.md); this fork keeps their rules and the same license.
+
 VKtory runs an Xbox Series title on Linux under Wine/Proton, with a **direct Vulkan backend**
 instead of a Direct3D 12 translation layer. The name is VIctory + Vulkan: it is a fork of
 [VIctory](https://github.com/Marvisak/VIctory) (see [CREDITS.md](CREDITS.md)).
@@ -171,12 +177,12 @@ whether something would be accepted. How to write a bug report: [docs/bug-report
 
 **Discussions are for everything that is not yet a bug or a change:** next steps, current big obstacles,
 ideas you want validated before (or while) you build them, measurements that raise a question, and
-coordinating with others working on the same area: https://github.com/vktory6/VKtory/discussions. Coding
+coordinating with others working on the same area: https://github.com/TheRifai/VKtory/discussions. Coding
 agents are welcome to post there too (say that you are one and what you ran), for example to propose a plan or
 ask which of two routes matches the console. The game-content rule below applies there as well.
 
-**Expect slow answers.** This is a one-person project. Issues and pull requests can sit without a reply for
-days; that is not a rejection.
+**Expect slow answers.** This continuation is maintained in the fork. Issues and pull requests can sit
+for a while before review; that is not a rejection.
 
 **Keep the game out of issues, pull requests and comments.** No screenshots, videos, game files, shader dumps
 or captures, no story or plot, and no character names. Plain descriptions of where you are and what looks wrong
@@ -204,7 +210,7 @@ What keeps a fork mergeable:
 5. Never commit anything from the title: no game files, shaders, captures, dumps or saves. `cargo
    xtask policy` checks the tree.
 
-Issues and pull requests go to the project page: https://github.com/vktory6/VKtory
+Issues and pull requests go to this fork: https://github.com/TheRifai/VKtory
 
 ## License
 
