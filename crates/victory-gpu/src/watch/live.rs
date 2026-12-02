@@ -121,7 +121,17 @@ fn live_title_block(g: &mut Guards, b: usize) -> bool {
         return true;
     }
     if !g.not_title.contains(&b) {
-        if is_view(from, to) {
+        // #219: time and region size of the Windows question, for the blocks still asked about.
+        let began = std::time::Instant::now();
+        super::ISVIEW_LIVE.set(true);
+        let view = is_view(from, to);
+        super::ISVIEW_LIVE.set(false);
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            crate::vklive::LIVE_ISVIEW[0].fetch_add(1, Relaxed);
+            crate::vklive::LIVE_ISVIEW[1].fetch_add(began.elapsed().as_nanos() as u64, Relaxed);
+        }
+        if view {
             return true;
         }
         g.not_title.insert(b);
