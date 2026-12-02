@@ -801,7 +801,9 @@ fn told(block: usize) -> bool {
 /// page comes to be there but by a view mapped (or memory allocated) in its
 /// place, which the runtime tells of.
 pub fn title_placeholder_reserved(at: usize, len: usize) {
-    if len == 0 || !holes_told() {
+    // Kept even when `VICTORY_HOLES_TOLD` is off: `is_view` consults them before asking Windows,
+    // and a query in a multi-GiB placeholder walks its whole region (~100 us, #208/#219).
+    if len == 0 {
         return;
     }
     let (first, last) = (at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
@@ -1404,6 +1406,12 @@ fn is_view(start: usize, end: usize) -> bool {
     };
     static HOLES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let holes = *HOLES.get_or_init(|| std::env::var_os("VICTORY_GUARD_HOLES").is_none_or(|v| v != "0"));
+    // A placeholder the runtime told us of is a range with nothing mapped now: the walk below would
+    // return true after stepping through its (possibly many GiB) region. The Wine stacks from #139
+    // are outside these reservations, so #141's refusal still applies to them.
+    if told(start / BLOCK) {
+        return true;
+    }
     let mut at = start;
     loop {
         // umem's mappings are shared memory Windows knows as private: they are guarded like views.
