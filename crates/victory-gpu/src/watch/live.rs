@@ -109,8 +109,16 @@ pub(crate) static LIVE_NOT_TITLE: std::sync::atomic::AtomicU64 = std::sync::atom
 /// whole run failed across their views, its block-by-block retry made all 32 blocks read-only, and
 /// the thread owning the upper stack faulted at once in Wine's syscall dispatcher writing its
 /// syscall frame (docs/learnings/wine-unixlib.md, "Live guards on Wine thread stacks").
-fn live_title_block(b: usize) -> bool {
+fn live_title_block(g: &mut Guards, b: usize) -> bool {
+    // A block answered once stays a view until the title unmaps or frees its range
+    // (`title_memory_unmapping`, `title_memory_freed` clear the note). A faulted block is guarded
+    // again in a later batch, thousands of times a second in the boat stream-in: asking Windows
+    // again each time was the sending pause on #171.
+    if g.known_view.contains(b) {
+        return true;
+    }
     if is_view(b * BLOCK, (b + 1) * BLOCK) {
+        g.known_view.insert(b);
         return true;
     }
     let n = LIVE_NOT_TITLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -140,10 +148,14 @@ fn live_title_block(b: usize) -> bool {
 /// so the caller tells them as written until they can be ([`cover`]: "not clean").
 fn live_protect(g: &mut Guards, covers: &mut BTreeMap<usize, usize>, blocks: impl Iterator<Item = usize>) -> Vec<usize> {
     use windows_sys::Win32::System::Memory::{PAGE_READONLY, VirtualProtect};
-    let busy = |b: usize| g.kernel.iter().chain(&g.changing).any(|&(from, to)| from <= b && b < to);
     let asked: Vec<usize> = blocks.collect();
-    let todo: Vec<usize> =
-        asked.iter().copied().filter(|&b| !g.protected.contains(b) && !busy(b) && live_title_block(b)).collect();
+    let mut todo: Vec<usize> = Vec::with_capacity(asked.len());
+    for &b in &asked {
+        let busy = g.kernel.iter().chain(&g.changing).any(|&(from, to)| from <= b && b < to);
+        if !g.protected.contains(b) && !busy && live_title_block(g, b) {
+            todo.push(b);
+        }
+    }
     let set = |from: usize, to: usize| {
         if super::gpu_only_blocks(from, to) {
             return true;
@@ -391,8 +403,22 @@ mod tests {
         unsafe { ((private + BLOCK + 8) as *mut u8).write_volatile(1) };
         assert_eq!(protection(view), PAGE_READONLY);
         assert_eq!(protection(view + BLOCK), PAGE_READONLY);
+        {
+            // A guarded block is remembered, so a later re-guard need not ask Windows again;
+            // memory that is no view is not remembered.
+            let g = guards();
+            assert!(g.known_view.contains(view / BLOCK));
+            assert!(g.known_view.contains(view / BLOCK + 1));
+            assert!(!g.known_view.contains(private / BLOCK));
+        }
         // Before the view goes, as the runtime does: the address may be another test's the moment it is free.
         title_memory_unmapping(view, 2 * BLOCK);
+        {
+            // A reused address is asked about again: #141's crash fix is not defeated by the note.
+            let g = guards();
+            assert!(!g.known_view.contains(view / BLOCK));
+            assert!(!g.known_view.contains(view / BLOCK + 1));
+        }
         // SAFETY: our view and our allocation.
         unsafe {
             UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view as *mut _ });
