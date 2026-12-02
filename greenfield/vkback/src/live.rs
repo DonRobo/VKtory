@@ -168,6 +168,11 @@ pub struct LiveStats {
     pub slots_retried: u64,
 }
 
+/// TASKS "Descriptors read at record time": slot reads checked against title memory at execute time,
+/// and of those the words rewritten since the PE recorded them (`VKB_DESC_REWRITE_CHECK`).
+pub(crate) static DESC_REWRITES: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
 pub struct Live {
     pub be: VulkanBackend,
     objects: ObjectTable,

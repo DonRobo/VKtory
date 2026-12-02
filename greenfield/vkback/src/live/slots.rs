@@ -72,7 +72,23 @@ impl Live {
         let tracing = self.trace.is_some();
         let index_slots = self.be.index_slots;
         let (mut hits, mut not_view, mut written) = (0u64, 0u64, 0u64);
+        // TASKS "Descriptors read at record time": off by default; with the switch, compare the
+        // words the PE recorded with what title memory holds when the renderer executes the list.
+        // Owner vkback (greenfield/main); reason: decide whether snapshotting differs from the console;
+        // remove once the answer is recorded (rule 2, probe).
+        static CHECK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let check = *CHECK.get_or_init(|| crate::envc!("VKB_DESC_REWRITE_CHECK").is_ok());
         for r in slots {
+            if check {
+                let mut now = [0u8; 12];
+                if peek_small(r.addr, &mut now) {
+                    super::DESC_REWRITES[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let w: [u32; 3] = std::array::from_fn(|i| u32::from_le_bytes(now[4 * i..4 * i + 4].try_into().unwrap()));
+                    if w != r.words {
+                        super::DESC_REWRITES[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
             let known_index = if !tracing && r.addr >= ps && r.addr < pe && (r.addr & 31) == 0 {
                 let index = ((r.addr - ps) >> 5) as u32;
                 if let Some(cached) = self.slot_cache.primary_slot_mut(index)

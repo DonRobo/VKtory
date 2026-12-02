@@ -52,6 +52,12 @@ impl Live {
             }
             (self.log)(&format!("  events since the last line: slot-read {} list-call {} view-table {} other-call {}; replayed slot reads {} (slot cache hits {}, misses not a view {} of them {} index slots) list calls {}", self.ev_counts[0], self.ev_counts[1], self.ev_counts[2], self.ev_counts[3], self.ev_counts[4], self.ev_counts[6], self.ev_counts[7], self.ev_counts[8], self.ev_counts[5]));
             self.ev_counts = [0; 9];
+            use std::sync::atomic::Ordering::Relaxed;
+            let checked = super::DESC_REWRITES[0].swap(0, Relaxed);
+            let rewritten = super::DESC_REWRITES[1].swap(0, Relaxed);
+            if checked != 0 {
+                (self.log)(&format!("  descriptor words at execute (VKB_DESC_REWRITE_CHECK): checked {}, rewritten since the PE recorded them {}", checked, rewritten));
+            }
             if let Some(t) = self.be.tm.as_ref() {
                 let u = t.m.stats();
                 (self.log)(&format!("  umem so far: {} mappings entered, {} runs of earlier mappings rewritten (span_of upkeep), {} sparse bind flushes ({} binds queued, {} sent after merging); lookups answered 'not mapped' for a mapping caught in a change {}; unviews left bound (UMEM_LAZY_UNBIND) {}, replaced by a bind {}, unbound later {}; stray-write detector checks {} (failed {}), changed while shown elsewhere {}, changed while shown nowhere {}; bind log lines dropped {}", u.maps_entered, u.run_updates, u.bind_flushes, u.binds_queued, u.binds_sent, u.lookup_busy, u.unbinds_left, u.unbinds_saved, u.unbinds_late, u.stale_checks, u.stale_checks_failed, u.stale_changed_viewed, u.stale_strays, umem::bindlog_dropped()));
