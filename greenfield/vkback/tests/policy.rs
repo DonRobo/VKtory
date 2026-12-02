@@ -2,7 +2,8 @@
 //! root has it): rule 4 (file size), rule 2 (every env toggle is registered), rule 25 (the tape) and
 //! rule 3 for the unix call codes (`unix_call_codes_come_from_codes_rs`).
 //!
-//! The toggle walk runs over all Rust sources (`ROOTS`); the size check keeps its narrower `SIZE_ROOTS`. Their data lives in `greenfield/tools/policy/`:
+//! The toggle walk runs over all Rust sources (`ROOTS`); the size check covers every crate in the
+//! game build (`SIZE_ROOTS`). Their data lives in `greenfield/tools/policy/`:
 //! - `oversize.txt`: files over the 1,500-line limit, each with the count it had when listed.
 //!   A listed file fails when it grows past that count, an unlisted one when it passes 1,500.
 //!   An entry with ` -- reason` is an exception (one responsibility too large to split, rule 4).
@@ -11,7 +12,7 @@
 //!   does an entry no code reads any more. An entry marked `runtime` (third word) must be a
 //!   runtime switch (`vkback::switches::all()`, settable through `<shot>.toggle`) and the reverse.
 //!
-//! Both leave out tests (rule 4): files under a `tests/` directory, `tests.rs` files and inline
+//! Both leave out tests (rule 4): files under a `tests/` directory, `tests.rs` and `*_tests.rs` files, and inline
 //! `#[cfg(test)] mod … { … }` blocks. A variable only tests read is not a toggle.
 //!
 //! A toggle is seen as a string literal `"VICTORY_…"`, `"VKB_…"` or `"UMEM_…"` anywhere, or the
@@ -24,8 +25,8 @@ use std::path::{Path, PathBuf};
 
 /// Source trees the checks cover, relative to the repository root.
 const ROOTS: &[&str] = &["greenfield", "crates", "apps"];
-/// The size check keeps its old roots: this change is only about the toggle walk.
-const SIZE_ROOTS: &[&str] = &["greenfield", "crates/victory-gpu", "crates/victory-hle"];
+/// The size check covers every crate (TASKS "Oversized files").
+const SIZE_ROOTS: &[&str] = &["greenfield", "crates"];
 const WARN_LINES: usize = 800;
 const FAIL_LINES: usize = 1500;
 const PREFIXES: &[&str] = &["VICTORY_", "VKB_", "UMEM_"];
@@ -57,7 +58,7 @@ fn sources_roots(roots: &[&str]) -> Vec<(String, String)> {
                 if name != "target" && !name.starts_with('.') {
                     walk(&p, root, out);
                 }
-            } else if name.ends_with(".rs") {
+            } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
                 let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
                 out.push((rel, std::fs::read_to_string(&p).unwrap_or_default()));
             }

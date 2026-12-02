@@ -2363,8 +2363,6 @@ pub(crate) fn install() {
                 g.opened(block);
                 drop(g);
                 live::fault_opened(());
-                // Renderer port #2's fallback says who wrote a block of the heap.
-                crate::port_descriptors::faulted(at, r.ExceptionAddress as usize);
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
         }
