@@ -110,7 +110,14 @@ pub(crate) static LIVE_NOT_TITLE: std::sync::atomic::AtomicU64 = std::sync::atom
 /// the thread owning the upper stack faulted at once in Wine's syscall dispatcher writing its
 /// syscall frame (docs/learnings/wine-unixlib.md, "Live guards on Wine thread stacks").
 fn live_title_block(b: usize) -> bool {
-    if is_view(b * BLOCK, (b + 1) * BLOCK) {
+    let began = std::time::Instant::now();
+    let view = is_view(b * BLOCK, (b + 1) * BLOCK);
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        crate::vklive::LIVE_ISVIEW[0].fetch_add(1, Relaxed);
+        crate::vklive::LIVE_ISVIEW[1].fetch_add(began.elapsed().as_nanos() as u64, Relaxed);
+    }
+    if view {
         return true;
     }
     let n = LIVE_NOT_TITLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

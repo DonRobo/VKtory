@@ -227,9 +227,14 @@ pub(crate) fn frame_presented() {
         unsafe { crate::unixgate::dispatch(c.dispatch, c.funcs, OP_LIVE_DONE, (&raw mut call).cast()) };
     }
     let lw: Vec<u64> = LIVE_WAITS.iter().map(|a| a.swap(0, Relaxed)).collect();
+    let iv: Vec<u64> = LIVE_ISVIEW.iter().map(|a| a.swap(0, Relaxed)).collect();
     tracing::info!(
         "vkback standalone event stream since the last line: buffer waits {} ({:.1} ms), sending waits {} ({:.1} ms), cover prunings {} ({:.1} ms), write faults opened {}, blocks guarded again {}",
         lw[0], lw[1] as f64 / 1e6, lw[2], lw[3] as f64 / 1e6, lw[4], lw[5] as f64 / 1e6, lw[6], lw[7]
+    );
+    tracing::info!(
+        "vkback standalone guard queries since the last line: is_view calls {}, in {:.1} ms ({:.1} us each)",
+        iv[0], iv[1] as f64 / 1e6, if iv[0] != 0 { iv[1] as f64 / iv[0] as f64 / 1e3 } else { 0.0 }
     );
     let po: Vec<u64> = PAGE_OPS.iter().map(|a| a.swap(0, Relaxed)).collect();
     tracing::info!(
@@ -285,6 +290,9 @@ static REFUSED: AtomicU64 = AtomicU64::new(0);
 /// guarded block (`watch` handler), blocks guarded again after a write (`live_take_written`).
 /// Logged with the fences line.
 pub(crate) static LIVE_WAITS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+/// Since the last stats line: calls `watch::live::live_title_block` makes to `is_view` (count, ns in
+/// the call). Asked on #208 to tell a query-heavy path from one whose time is elsewhere.
+pub(crate) static LIVE_ISVIEW: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// Since the last stats line: the title's page remaps (`crate::count_page_ops`).
 pub(crate) static PAGE_OPS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
